@@ -19,6 +19,13 @@ FILES = (
     "examples/order_payment/expected.json", "templates/requirement/requirements.md",
     "templates/design/design.md", "templates/development/implementation.md",
     "templates/review/review.md", "templates/validation/validation.md",
+    "docs/第三阶段角色与技能.md", "scripts/check_roles.py",
+    ".codex/agents/requirement-analyst.toml", ".codex/agents/model-designer.toml",
+    ".codex/agents/model-developer.toml", ".codex/agents/quality-reviewer.toml",
+    ".codex/agents/data-validator.toml",
+    ".agents/skills/workflow-management/SKILL.md", ".agents/skills/requirement-analysis/SKILL.md",
+    ".agents/skills/dimensional-modeling/SKILL.md", ".agents/skills/sql-development/SKILL.md",
+    ".agents/skills/sql-review/SKILL.md", ".agents/skills/data-validation/SKILL.md",
 )
 
 
