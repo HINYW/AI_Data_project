@@ -1,0 +1,9 @@
+{
+  "dt": "2026-01-15",
+  "order_count": 4,
+  "order_users": 3,
+  "pay_users": 2,
+  "raw_pay_cents": 21000,
+  "pay_cents": 15000,
+  "conversion_pct": "66.67"
+}

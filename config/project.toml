@@ -1,0 +1,14 @@
+# 仅供离线开发。示例配置不授予连接或执行权限。
+schema_version = 1
+mode = "offline"
+default_dialect = "spark"
+layers = ["ods", "dim", "dwd", "dws", "ads"]
+partition_column = "dt"
+partition_format = "yyyy-MM-dd"
+identifier_style = "lower_snake_case"
+require_registered_word_roots = true
+scheduler = "unbound"
+
+[security]
+allow_database_connection = false
+allow_database_write = false

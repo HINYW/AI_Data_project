@@ -1,0 +1,38 @@
+# 排列顺序即交接顺序。目录相对于每个独立需求，模板相对于 templates/。
+orchestrator = "main_session"
+execution = "sequential"
+
+[[stages]]
+id = "requirement_analysis"
+role = "requirement-analyst"
+directory = "01_analysis"
+template = "requirement/requirements.md"
+human_approval = true
+
+[[stages]]
+id = "model_design"
+role = "model-designer"
+directory = "02_design"
+template = "design/design.md"
+human_approval = true
+
+[[stages]]
+id = "model_development"
+role = "model-developer"
+directory = "03_development"
+template = "development/implementation.md"
+human_approval = true
+
+[[stages]]
+id = "quality_review"
+role = "quality-reviewer"
+directory = "04_review"
+template = "review/review.md"
+human_approval = true
+
+[[stages]]
+id = "data_validation"
+role = "data-validator"
+directory = "05_validation"
+template = "validation/validation.md"
+human_approval = true

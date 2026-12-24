@@ -1,0 +1,33 @@
+{
+  "dt": "2026-01-15",
+  "ods_user_info": [
+    {"user_id":"U1","region":"华东","channel":"app"},
+    {"user_id":"U2","region":"华北","channel":"web"},
+    {"user_id":"U3","region":"华东","channel":"web"}
+  ],
+  "ods_order_info": [
+    {"order_id":"A","user_id":"U1","order_dt":"2026-01-15"},
+    {"order_id":"B","user_id":"U1","order_dt":"2026-01-15"},
+    {"order_id":"C","user_id":"U2","order_dt":"2026-01-15"},
+    {"order_id":"D","user_id":"U3","order_dt":"2026-01-15"}
+  ],
+  "ods_order_detail": [
+    {"detail_id":"A1","order_id":"A","amount_cents":4000},
+    {"detail_id":"A2","order_id":"A","amount_cents":6000},
+    {"detail_id":"B1","order_id":"B","amount_cents":2000},
+    {"detail_id":"C1","order_id":"C","amount_cents":8000},
+    {"detail_id":"D1","order_id":"D","amount_cents":5000}
+  ],
+  "ods_payment_info": [
+    {"payment_id":"P1","order_id":"A","pay_dt":"2026-01-15","status":"success","amount_cents":4000},
+    {"payment_id":"P2","order_id":"A","pay_dt":"2026-01-15","status":"success","amount_cents":6000},
+    {"payment_id":"P2","order_id":"A","pay_dt":"2026-01-15","status":"success","amount_cents":6000},
+    {"payment_id":"P3","order_id":"C","pay_dt":"2026-01-15","status":"failed","amount_cents":8000},
+    {"payment_id":"P4","order_id":"D","pay_dt":"2026-01-15","status":"success","amount_cents":5000},
+    {"payment_id":"P5","order_id":"B","pay_dt":"2026-01-16","status":"success","amount_cents":2000}
+  ],
+  "ods_refund_info": [
+    {"refund_id":"R1","payment_id":"P1","refund_dt":"2026-01-15","amount_cents":1000},
+    {"refund_id":"R2","payment_id":"P4","refund_dt":"2026-01-16","amount_cents":5000}
+  ]
+}

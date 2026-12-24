@@ -12,7 +12,13 @@ FILES = (
     ".gitignore", ".gitattributes", "scripts/check_environment.py", "scripts/setup.py",
     "docs/开发方案.md", "docs/开发进度.md", "docs/提示词手册.md",
     "docs/环境搭建指南.md", "docs/跨平台迁移指南.md", "docs/技术决策记录.md",
-    "docs/项目交接说明.md",
+    "docs/项目交接说明.md", "docs/第一阶段架构评审.md",
+    "scripts/check_framework.py", "config/project.toml", "config/workflow.toml",
+    "config/quality_rules.toml", "config/dialects/spark.toml", "config/dialects/hive.toml",
+    "examples/order_payment/README.md", "examples/order_payment/input.json",
+    "examples/order_payment/expected.json", "templates/requirement/requirements.md",
+    "templates/design/design.md", "templates/development/implementation.md",
+    "templates/review/review.md", "templates/validation/validation.md",
 )
 
 

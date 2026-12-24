@@ -1,0 +1,4 @@
+name = "spark"
+engine_version = ""  # 实际集群版本待确认
+storage_format = "parquet"  # 仅为示例
+partition_write = "static"

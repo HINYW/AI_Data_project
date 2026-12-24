@@ -1,0 +1,17 @@
+# 阶段 1 确认的候选规则清单。规则执行器在阶段 6 实现。
+mode = "catalog_only"
+[rules]
+SQL001 = { name = "目标方言语法错误", severity = "block" }
+SQL002 = { name = "SELECT *", severity = "warning" }
+SQL003 = { name = "缺少必要分区过滤", severity = "high" }
+SQL004 = { name = "非预期笛卡尔积", severity = "high" }
+NAM001 = { name = "表名违反分层规范", severity = "block" }
+NAM002 = { name = "字段使用未登记词根", severity = "block" }
+MOD001 = { name = "违反分层依赖", severity = "block" }
+MOD002 = { name = "模型粒度与设计不一致", severity = "block" }
+MOD003 = { name = "疑似重复建设已有模型", severity = "warning" }
+DEV001 = { name = "实现偏离设计", severity = "block" }
+SEC001 = { name = "未授权执行高风险 SQL", severity = "block" }
+DQ001 = { name = "主键重复", severity = "block" }
+DQ002 = { name = "必填字段为空", severity = "block" }
+DQ003 = { name = "源目标金额不一致", severity = "block" }

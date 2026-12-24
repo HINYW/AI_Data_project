@@ -1,0 +1,4 @@
+name = "hive"
+engine_version = ""  # 实际集群版本待确认
+storage_format = "orc"  # 仅为示例
+partition_write = "static"
