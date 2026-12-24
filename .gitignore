@@ -1,0 +1,52 @@
+# macOS / Windows / IDE
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# 本机配置和凭据
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.local.toml
+*.local.json
+*.local.yaml
+*.local.yml
+/secrets/
+/.codex/auth.json
+/.codex/history.jsonl
+/.codex/sessions/
+
+# 真实需求与运行记录另行安全交接。仅脱敏样例放入 examples/。
+/requirements/
+/data/
+/logs/
+*.log
+*.db
+*.sqlite*
+*.duckdb*
+*.parquet
+*.csv
+
+# 本地迁移包
+/transfer/
+*.bundle

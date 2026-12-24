@@ -1,0 +1,78 @@
+"""检查当前机器和项目交接文件。只读，不加载凭据或连接远程服务。"""
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = (
+    "README.md", "AGENTS.md", "pyproject.toml", ".env.example",
+    ".gitignore", ".gitattributes", "scripts/check_environment.py", "scripts/setup.py",
+    "docs/开发方案.md", "docs/开发进度.md", "docs/提示词手册.md",
+    "docs/环境搭建指南.md", "docs/跨平台迁移指南.md", "docs/技术决策记录.md",
+    "docs/项目交接说明.md",
+)
+
+
+def venv_python(root, windows):
+    return root / ".venv" / ("Scripts/python.exe" if windows else "bin/python")
+
+
+def project_errors(root):
+    errors = []
+    for name in FILES:
+        try:
+            if not (root / name).read_text(encoding="utf-8").strip():
+                errors.append(f"空文件 {name}")
+        except (OSError, UnicodeError):
+            errors.append(f"缺失、不可读或非 UTF-8 文件 {name}")
+    return errors
+
+
+def probe_venv(root):
+    directory = root / ".venv"
+    python = venv_python(root, os.name == "nt")
+    if not (directory / "pyvenv.cfg").is_file() or not python.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            [str(python), "-I", "-B", "-c",
+             "import sys, pathlib; sys.exit(not (sys.version_info >= (3, 11) "
+             "and sys.prefix != sys.base_prefix and "
+             "pathlib.Path(sys.prefix).samefile(sys.argv[1])))", str(directory)],
+            timeout=15, capture_output=True,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def main():
+    print(f"系统 {platform.system()} / Python {platform.python_version()}")
+    if sys.version_info < (3, 11):
+        print("[错误] 需要 Python 3.11 或更高版本。")
+        return 1
+    errors = project_errors(ROOT)
+    if not errors:
+        print("[通过] 交接文档和基础文件可按 UTF-8 读取。")
+    if not probe_venv(ROOT):
+        errors.append("本机 .venv 缺失或不可用，请按环境搭建指南运行 scripts/setup.py。")
+    else:
+        print("[通过] 项目虚拟环境可运行。")
+    if shutil.which("git") and (ROOT / ".git").exists():
+        print("[信息] 已找到 Git 和项目仓库。请通过 git status 核对分支和同步状态。")
+    else:
+        print("[提示] 未发现 Git 工具或项目仓库。离线副本可用，但无法在此直接同步版本。")
+    if shutil.which("codex"):
+        print("[信息] 已找到 Codex CLI。登录、桌面端和项目权限需另行核实。")
+    else:
+        print("[提示] 未找到 Codex CLI。如使用桌面端，请直接打开项目根目录。")
+    for message in errors:
+        print(f"[错误] {message}")
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

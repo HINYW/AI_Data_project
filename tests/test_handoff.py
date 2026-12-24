@@ -1,0 +1,71 @@
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+from scripts import check_environment as check
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "新电脑 AI数仓"
+        for name in check.FILES:
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(check.ROOT / name, target)
+
+    def test_platform_paths(self):
+        self.assertEqual(check.venv_python(self.root, True), self.root / ".venv/Scripts/python.exe")
+        self.assertEqual(check.venv_python(self.root, False), self.root / ".venv/bin/python")
+
+    def test_missing_and_invalid_files(self):
+        self.assertFalse(check.project_errors(self.root))
+        (self.root / "AGENTS.md").unlink()
+        (self.root / "docs/开发进度.md").write_bytes(b"\xff")
+        self.assertEqual(len(check.project_errors(self.root)), 2)
+
+    def test_links_and_python_requirement(self):
+        metadata = tomllib.loads((self.root / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(metadata["project"]["requires-python"], ">=3.11")
+        for doc in self.root.rglob("*.md"):
+            content = doc.read_text(encoding="utf-8")
+            for link in re.findall(r'\]\(([^)]+)\)', content):
+                if "://" not in link and not link.startswith("#"):
+                    self.assertTrue((doc.parent / link.split("#")[0]).exists(), (doc, link))
+
+    def run_script(self, name):
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", str(self.root / "scripts" / name)],
+            cwd=self.root.parent, timeout=90, capture_output=True,
+        )
+
+    def test_offline_setup_twice_from_another_directory(self):
+        config = self.root / ".env"
+        config.write_bytes(b"LOCAL_ONLY=1")
+        self.assertNotEqual(self.run_script("check_environment.py").returncode, 0)
+        first = self.run_script("setup.py")
+        self.assertEqual(first.returncode, 0, first)
+        marker = self.root / ".venv/pyvenv.cfg"
+        stamp = marker.stat().st_mtime_ns
+        second = self.run_script("setup.py")
+        self.assertEqual(second.returncode, 0, second)
+        self.assertEqual(stamp, marker.stat().st_mtime_ns)
+        self.assertEqual(config.read_bytes(), b"LOCAL_ONLY=1")
+        self.assertTrue(check.probe_venv(self.root))
+
+    def test_foreign_venv_is_preserved(self):
+        folder = self.root / ".venv"
+        folder.mkdir()
+        (folder / "sentinel").touch()
+        self.assertNotEqual(self.run_script("setup.py").returncode, 0)
+        self.assertEqual(list(folder.iterdir()), [folder / "sentinel"])
+
+
+if __name__ == "__main__":
+    unittest.main()
