@@ -2,9 +2,17 @@
 
 本项目计划用 Codex 和 Python 建设可审核、可返工、可续跑的数仓研发流程。当前可以在本地检查配置、复算虚构订单并导出五阶段模板。业务工作流的建设进度见[开发进度](docs/开发进度.md)。
 
+## Windows 快速接手
+
+在 Windows 上安装 Python 3.11+ 和 Codex。用可信副本打开包含 AGENTS.md 的项目根目录，双击 **Start-Windows.cmd**。出现 READY 后在 Codex 打开该目录，发送“按项目交接说明恢复上下文，从开发进度中的待办继续”。[换机说明](docs/项目交接说明.md)列出了检查步骤、审批状态与离线包范围。
+
 ## 工作流引擎
 
-运行 `python3 -m workflow.cli --help`（Windows 使用 `py -3`）。[工作流指南](workflow/README.md)提供建档、审核、暂停、返工、验证和归档命令。每个需求的状态在本地 requirements 目录，需独立安全备份。
+先按[环境搭建指南](docs/环境搭建指南.md)安装依赖，运行 `.venv/bin/python -m workflow.cli --help`（Windows 使用 `.\.venv\Scripts\python.exe`）。[工作流指南](workflow/README.md)提供建档、审核、暂停、返工、验证和归档命令。每个需求的状态在本地 requirements 目录，需独立安全备份。
+
+## SQL 检查
+
+运行 `.venv/bin/python -m validators examples/sql_checks/checks.sql --demo`。查看[检查指南](validators/README.md)了解 9 项静态规则、人工复核项及可选命令拦截。检查不执行 SQL。
 
 ## 离线体验
 

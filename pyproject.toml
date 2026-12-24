@@ -4,4 +4,4 @@ version = "0.1.0.dev0"
 description = "AI 数仓项目环境与交接工具"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["sqlglot==30.41.0"]

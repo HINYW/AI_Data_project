@@ -35,7 +35,7 @@ python3 scripts/check_knowledge.py --demo --metric pay_cents
 | 6 数据类型 | [类型与精度](standards/data_types.md) | 核对金额、日期和比例 |
 | 7 SQL 开发 | [脚本约定](standards/sql_development.md) · [Spark](dialects/spark.md) · [Hive](dialects/hive.md) | 按引擎选一份方言清单 |
 | 8 SQL 性能 | [执行计划复核](standards/sql_performance.md) | 确认扫描、倾斜和关联风险 |
-| 9 数据质量 | [断言设计](standards/data_quality.md) | 对照候选规则和实测证据 |
+| 9 数据质量 | [断言设计](standards/data_quality.md) | 对照数据断言及实测证据 |
 | 10 数据安全 | [权限与材料](standards/data_security.md) | 明确脱敏、交付和执行边界 |
 | 11 业务指标 | [口径字典](metrics/order_payment.json) | 追查人数、金额与转化率的定义 |
 | 12 表元数据 | [五张源表](metadata/order_payment.json) | 复核字段、键和重复策略 |

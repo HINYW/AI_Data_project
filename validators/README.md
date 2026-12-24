@@ -1,5 +1,49 @@
-# 校验接口约定
+# SQL 静态检查与离线安全
 
-[规则清单](../config/quality_rules.toml)记录候选检查项及默认等级。阶段 6 计划评估 SQLGlot 的 Spark 和 Hive 方言。语法无法解析或规则缺失时注明未覆盖范围，不能默认通过。
+按[环境搭建指南](../docs/环境搭建指南.md)安装锁定依赖。命令只读取文件，不连接数据库。工作流在提交及批准前自动检查。手工预检不创建或批准需求。
 
-每条结果需带规则编号、结论、文件位置、证据、严重程度和建议返工阶段。SQL 静态结果不能代替实际执行结果。当前离线工具仅检查基础配置、模板及样例。
+## 先试三条命令
+
+在项目根目录执行。Windows PowerShell 将 `.venv/bin/python` 换为 `.\.venv\Scripts\python.exe`。这些文件只演示语法和列映射，不能用于核算支付金额。
+
+```bash
+.venv/bin/python -m validators examples/sql_checks/schema.sql --stage model_design --demo
+.venv/bin/python -m validators examples/sql_checks/payment.sql --stage model_development --schema examples/sql_checks/schema.sql --partition 2026-01-15 --demo --dialect hive
+.venv/bin/python -m validators examples/sql_checks/checks.sql --schema examples/sql_checks/schema.sql --demo
+```
+
+预期三次均为 `blocked=false`、`executed=false`。把第二条的日期换成 2026-01-16 可复现 SEC001。退出码 0 表示没有静态阻断，1 表示存在阻断，2 表示预检未完成。默认使用 spark 和只读验证阶段。正式预检去掉 --demo，改用 --domain 指定已登记业务域。预检只比较本次传入的脚本与设计，多个 ETL 文件共同覆盖设计时以工作流整批检查为准。
+
+## 如何阅读检查结果
+
+[规则清单](../config/quality_rules.toml)登记 14 项。以下 9 项有静态检查，语法解析基于 SQLGlot，不能证明引擎一定接受或执行成功。
+
+| 编号 | 检查范围 | 默认处置 |
+| --- | --- | --- |
+| SQL001 | 方言解析、无查询列、空脚本、多余逗号等 | 阻断 |
+| SQL002 | SELECT *、别名.*，排除 COUNT(*) | 提醒列出字段 |
+| SQL003 | 本次设计声明的分区表，在所属查询中查找直接的 WHERE 日期比较 | 高风险，核实读取范围 |
+| SQL004 | CROSS JOIN、常量条件、未明确引用两侧或带 OR 的关联 | 高风险，复核基数与放大 |
+| NAM001、NAM002 | 目标表分层前缀、表与字段拼写、重复列、部分保留字和有效词根 | 阻断 |
+| MOD001 | 物理来源层、反向依赖、自引用、批内循环。按作用域区分 CTE | 阻断 |
+| DEV001 | 显式 DDL、写入目标、分区、输出列名和顺序、ETL 覆盖 | 阻断 |
+| SEC001 | 未允许的语句、外部路径、部分反射和脚本调用、无范围覆盖及日期错位 | 阻断 |
+
+`issues` 中含规则、严重度、文件、语句序号、可得行号、证据与建议返工阶段。序号 0 表示文件或整批检查，行号为空时依据语句定位。`partition_metadata_missing` 列出未从设计获知分区的来源。高风险和提醒须交独立质检，保留在归档中。实际基数、数据类型转换、分区裁剪及日期口径均需复核。
+
+`manual` 中 MOD002 粒度、MOD003 模型复用交独立复核。`execution_required` 中 DQ001 唯一性、DQ002 非空、DQ003 金额对账需要真实或对应演练的执行证据。当前不会自动生成这些断言，也不会据空的问题清单推定通过。
+
+## 交付约束
+
+- 分析原始材料留在 00_input。阶段目录仅接收非空 UTF-8 Markdown、JSON、SQL，无链接、无文件名大小写冲突。嵌套目录及大写 SQL 扩展同样检查。分析交付只收文档与 JSON。报告内容及嵌入文档的代码片段仍需人工审阅。
+- 设计的 schema.sql 使用显式 CREATE TABLE，支持 ORC、Parquet 和单个日期分区。Hive 样例采用 STORED AS，Spark 可使用 USING。字段及目标表的全部词根需来自适用 JSON 词根库。正式库须经[知识目录](../knowledge/README.md)核验，scope 为 enterprise，roots 为词根到非空释义的对象。未提供正式词根时设计提交会阻断。
+- 开发允许查询和对设计目标 INSERT … SELECT。使用静态分区写入时，日期字面值必须等于建档日期，禁止全表覆盖。每个分支按设计顺序逐列输出，表达式显式起别名。init.sql 之外的 ETL 应覆盖所有目标。重复执行策略、历史回补及调度占位符由人工核实。
+- 上游矩阵为离线保守默认值，企业例外需另行确认。仅演练允许 dws_trade_user_di 按[示例血缘](../knowledge/lineage/order_payment.json)直接引用 ods_order_info。源表原名、源字段、外部模型及跨库同义名称需要人工核对。
+- 质检和验证脚本只接受查询。数据验证仍分计划和结果两次提交。检查不会执行 SQL、调用数据库客户端或提供写库开关。
+- `submit` 被 SQL 规则阻断时，记录 checks_rejected 及文件摘要，状态不推进。先刷新 revision，再修正草稿。批准时重算并比对，规则及检查程序的变化从模型设计起复核。历史版本和证据不进入 Git。
+
+## 可选的 Codex 提前拦截
+
+Git 工作副本使用 .codex/hooks.json 的 PreToolUse 和 validators/hook.py。按[官方说明](https://learn.chatgpt.com/docs/hooks.md)在可信项目中检查配置与脚本，使用 /hooks 审阅后才可启用。更新定义后重新核实信任状态。macOS 需 python3，Windows PowerShell 需 py -3。无 Git 的 ZIP 副本直接使用工作流。
+
+该辅助检查对常见 Bash 直接调用（如 hive、beeline、spark-sql、spark-submit）返回拒绝，不记录命令。别名、包装程序、MCP、Python 驱动及外部终端不在可靠覆盖范围内。Hook 未启用、命令超时或解析器漏报均不能视为已授权。项目本身不持有凭据，不提供 SQL 执行接口。实际数据库权限须在外部隔离。

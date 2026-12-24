@@ -40,7 +40,7 @@ def main(argv=None):
             key = result["current_stage"]
             item = result["stages"][key]
             result = {k: result[k] for k in ("id", "demo", "revision", "status", "current_stage")}
-            result.update({k: item[k] for k in ("version", "run", "directory", "files", "result_binding") if k in item})
+            result.update({k: item[k] for k in ("version", "run", "directory", "files", "result_binding", "checks") if k in item})
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"[未执行或需核对状态] {exc}", file=sys.stderr)

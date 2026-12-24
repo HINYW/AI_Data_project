@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    "Start-Windows.cmd", "scripts/bootstrap.py",
     "README.md", "AGENTS.md", "pyproject.toml", ".env.example",
     ".gitignore", ".gitattributes", "scripts/check_environment.py", "scripts/setup.py",
     "docs/开发方案.md", "docs/开发进度.md", "docs/提示词手册.md",
@@ -26,6 +27,12 @@ FILES = (
     ".agents/skills/workflow-management/SKILL.md", ".agents/skills/requirement-analysis/SKILL.md",
     ".agents/skills/dimensional-modeling/SKILL.md", ".agents/skills/sql-development/SKILL.md",
     ".agents/skills/sql-review/SKILL.md", ".agents/skills/data-validation/SKILL.md",
+    "requirements.txt", "validators/README.md",
+    *(f"validators/{name}.py" for name in (
+        "__init__", "__main__", "hook", "sql_checker", "layer_checker",
+        "naming_checker", "security_checker", "artifact_checker",
+    )),
+    "examples/sql_checks/schema.sql", "examples/sql_checks/payment.sql", "examples/sql_checks/checks.sql",
     "workflow/README.md", "workflow/__init__.py", "workflow/engine.py", "workflow/cli.py",
     "workflow/state.py", "workflow/artifacts.py", "workflow/approval.py",
     "scripts/check_knowledge.py", "knowledge/README.md", "knowledge/catalog.toml",
@@ -86,6 +93,14 @@ def main():
         errors.append("本机 .venv 缺失或不可用，请按环境搭建指南运行 scripts/setup.py。")
     else:
         print("[通过] 项目虚拟环境可运行。")
+        check = subprocess.run(
+            [str(venv_python(ROOT, os.name == "nt")), "-I", "-B", "-c",
+             "import sqlglot; print(sqlglot.__version__)"], capture_output=True, timeout=15,
+        )
+        if check.returncode or check.stdout.strip() != b"30.41.0":
+            print("[提示] SQL 检查尚不可用，请按环境搭建指南安装 requirements.txt。")
+        else:
+            print("[通过] 项目环境可加载 SQLGlot 30.41.0。")
     if shutil.which("git") and (ROOT / ".git").exists():
         print("[信息] 已找到 Git 和项目仓库。请通过 git status 核对分支和同步状态。")
     else:

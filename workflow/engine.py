@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from scripts.check_roles import catalog
+from validators import artifact_checker
 from . import approval, artifacts, state as store
 from .state import WorkflowError, ensure
 
@@ -132,7 +133,7 @@ class Workflow:
                 ensure(inputs and all(b.strip() for b in inputs.values()), "输入缺失或为空")
                 ensure(actor.strip(), "请记录执行者")
                 if not state["demo"] and current == "model_development":
-                    ensure(any(k.startswith("enterprise-word-roots/") for k in rules[current]),
+                    ensure(artifact_checker.read_roots(rules[current]),
                            "正式开发缺少适用的已生效企业词根，请先完成知识确认")
                 if current == "quality_review":
                     dev = state["stages"]["model_development"]["author"]
@@ -178,6 +179,17 @@ class Workflow:
                 template = rules[current]["templates/" + spec["template"]].decode()
                 rendered = template.replace("{{requirement_id}}", name).replace("{{version}}", f"v{item['version']}")
                 issues = artifacts.check_delivery(files, spec, rendered)
+                try:
+                    checks = artifact_checker.run(files, state, rules[current])
+                except ValueError as exc:
+                    raise WorkflowError(str(exc)) from exc
+                if checks:
+                    if checks["blocked"]:
+                        store.commit(folder, state, "checks_rejected", checks=checks,
+                                     files=artifacts.manifest(files), **details)
+                        raise WorkflowError("静态检查阻断，刷新修订号后再提交 " +
+                                            json.dumps(checks["issues"], ensure_ascii=False))
+                    item["checks"] = checks
                 if current == "data_validation":
                     approval.assertions(files, state)
                     if "results.json" not in files:
@@ -200,6 +212,12 @@ class Workflow:
                 item["status"] = state["status"] = "PENDING_APPROVAL"
             elif action in ("approve", "reject"):
                 ensure(status == "PENDING_APPROVAL", "当前没有待审批的交付")
+                if action == "approve" and current != "requirement_analysis":
+                    # 使用冻结交付和当前解析器重算，防止报告缺失或过期。
+                    submitted = artifacts.capture(self._work(folder, current, item))
+                    ensure(artifacts.manifest(submitted) == item["files"], "交付文件已变更")
+                    checked = artifact_checker.run(submitted, state, rules[current])
+                    ensure(not checked["blocked"] and checked == item.get("checks"), "静态检查结果已变更")
                 record = approval.decision(state, stage, version, actor, note)
                 details["decision"] = record
                 if action == "reject":
@@ -223,6 +241,8 @@ class Workflow:
                 state["archive"] = {
                     "versions": {k: v["run"] for k, v in state["stages"].items()},
                     "open_issues": state["stages"]["quality_review"]["open_issues"],
+                    "static_findings": [i for entry in state["stages"].values()
+                                        for i in entry.get("checks", {}).get("issues", [])],
                     "at": store.now(),
                 }
                 state["status"] = "ARCHIVED"

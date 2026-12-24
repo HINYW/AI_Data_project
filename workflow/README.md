@@ -1,18 +1,18 @@
-# 数仓需求工作流 · 第五阶段
+# 数仓需求工作流
 
 主会话负责汇总和记录用户决定。引擎负责一个需求的本地文件、交接顺序、审批及版本检查。全程离线，不调用模型、不连接数据库。模型执行、人工确认和数据库权限仍各自独立。
 
 ## 先试一次暂停与恢复
 
-在项目根目录运行，macOS 使用下方命令，Windows PowerShell 将 python3 换为 py -3。DEMO-005 是新建的隔离演练编号。若已存在，改用新编号。不要覆盖旧版脚本生成的 DEMO-001。
+在项目根目录运行，macOS 使用下方命令，Windows PowerShell 将 .venv/bin/python 换为 .\.venv\Scripts\python.exe。DEMO-005 是新建的隔离演练编号。若已存在，改用新编号。不要覆盖旧版脚本生成的 DEMO-001。
 
 ```bash
-python3 -m workflow.cli create DEMO-005 --demo --title "订单演练" --source examples/order_payment/README.md --partition 2026-01-15
-python3 -m workflow.cli start DEMO-005 --actor analyst
-python3 -m workflow.cli pause DEMO-005 --note "等待口径确认"
-python3 -m workflow.cli resume DEMO-005
-python3 -m workflow.cli status DEMO-005 --full
-python3 -m workflow.cli history DEMO-005
+.venv/bin/python -m workflow.cli create DEMO-005 --demo --title "订单演练" --source examples/order_payment/README.md --partition 2026-01-15
+.venv/bin/python -m workflow.cli start DEMO-005 --actor analyst
+.venv/bin/python -m workflow.cli pause DEMO-005 --note "等待口径确认"
+.venv/bin/python -m workflow.cli resume DEMO-005
+.venv/bin/python -m workflow.cli status DEMO-005 --full
+.venv/bin/python -m workflow.cli history DEMO-005
 ```
 
 执行后回到原来的 RUNNING，未作任何审批。create 只复制指定单个普通文件。可在首次 start 前补充材料到 00_input。正式任务使用 REQ-001 等独立编号，去掉 --demo，附 --domain 及 --dialect spark 或 hive。正式开发要求所选业务域存在适用且已批准的企业词根。当前仅有演示词根。
@@ -37,13 +37,17 @@ python3 -m workflow.cli history DEMO-005
 下面是各自独立的命令示例。批准与驳回二选一，示例文字不构成任何授权。--revision 是可选的并发保护，使用 status 返回的当前值。建议主会话每次写操作都携带该参数。
 
 ```bash
-python3 -m workflow.cli submit DEMO-005 --stage requirement_analysis
-python3 -m workflow.cli approve DEMO-005 --stage requirement_analysis --version 1 --actor "演练审核人" --note "演示口径已核对"
-python3 -m workflow.cli reject DEMO-005 --stage requirement_analysis --version 1 --actor "演练审核人" --note "补充跨日规则"
-python3 -m workflow.cli rework DEMO-005 --target model_design --actor "演练审核人" --note "重核粒度"
-python3 -m workflow.cli fail DEMO-005 --note "阶段执行异常，需检查输入"
-python3 -m workflow.cli archive DEMO-005
+.venv/bin/python -m workflow.cli submit DEMO-005 --stage requirement_analysis
+.venv/bin/python -m workflow.cli approve DEMO-005 --stage requirement_analysis --version 1 --actor "演练审核人" --note "演示口径已核对"
+.venv/bin/python -m workflow.cli reject DEMO-005 --stage requirement_analysis --version 1 --actor "演练审核人" --note "补充跨日规则"
+.venv/bin/python -m workflow.cli rework DEMO-005 --target model_design --actor "演练审核人" --note "重核粒度"
+.venv/bin/python -m workflow.cli fail DEMO-005 --note "阶段执行异常，需检查输入"
+.venv/bin/python -m workflow.cli archive DEMO-005
 ```
+
+## 自动检查
+
+先按[环境搭建指南](../docs/环境搭建指南.md)安装依赖。设计阶段起，submit 和 approve 均自动调用[静态检查](../validators/README.md)。正式设计缺少适用词根即阻断。使用 status --full 查看各阶段 checks、待人工复核项和缺失的分区元数据。SQL 阻断事件保存在 history，刷新 revision 后修正草稿。升级前已运行的设计及下游版本会因新增规则失效，先备份在办需求再查询。
 
 ## 独立质检与数据验证
 
@@ -86,4 +90,4 @@ python3 -m workflow.cli archive DEMO-005
 
 ## 当前限制
 
-执行者名称由操作者提供，不做身份认证。文件级检查不能判断报告语义、外部证据真伪或企业规则完整性。不得把本地审批当成写库授权。未实现第六阶段的 SQL 自动化审查或 Hooks。演示与正式记录使用不同编号和标志。
+执行者名称由操作者提供，不做身份认证。文件级检查不能判断报告语义、外部证据真伪或企业规则完整性。不得把本地审批当成写库授权。静态检查与可选 Hooks 见[安全检查指南](../validators/README.md)。演示与正式记录使用不同编号和标志。

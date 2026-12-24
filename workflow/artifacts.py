@@ -47,8 +47,10 @@ def rules(root, state, stages):
         chosen = select(entries, role, state["demo"], state["dialect"], state["domain"])
         paths = ["config/workflow.toml", "config/project.toml",
                  f"config/dialects/{state['dialect']}.toml", "templates/" + spec["template"]]
-        if spec["id"] in ("quality_review", "data_validation"):
+        if spec["id"] != "requirement_analysis":
             paths.append("config/quality_rules.toml")
+            paths.extend("validators/" + name + ".py" for name in (
+                "artifact_checker", "sql_checker", "layer_checker", "naming_checker", "security_checker"))
         material = {name: (root / name).read_bytes() for name in paths}
         for e in chosen:
             material[f"knowledge/{e['id']}@{e['version']}"] = (root / "knowledge" / e["path"]).read_bytes()

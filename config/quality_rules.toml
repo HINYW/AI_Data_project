@@ -1,5 +1,17 @@
-# 阶段 1 确认的候选规则清单。规则执行器在阶段 6 实现。
-mode = "catalog_only"
+# 离线交付。block 阻断提交，high 和 warning 随报告交付独立复核。
+mode = "offline_static"
+parser = "sqlglot==30.41.0"
+manual = ["MOD002", "MOD003"]
+evidence = ["DQ001", "DQ002", "DQ003"]
+# 虚构订单血缘明确 DWS 直接从订单来源统计当日下单人数。
+[demo_sources]
+dws_trade_user_di = ["ods_order_info"]
+[upstream]
+ods = []
+dim = ["ods", "dim"]
+dwd = ["ods", "dim", "dwd"]
+dws = ["dim", "dwd", "dws"]
+ads = ["dim", "dwd", "dws"]
 [rules]
 SQL001 = { name = "目标方言语法错误", severity = "block" }
 SQL002 = { name = "SELECT *", severity = "warning" }

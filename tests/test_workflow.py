@@ -11,6 +11,8 @@ from workflow import state as store
 from workflow.engine import ROOT, Workflow, WorkflowError
 
 ID = "DEMO-005"
+DDL = "CREATE TABLE dwd_trade_payment (payment_id STRING)"
+ETL = "INSERT INTO dwd_trade_payment SELECT payment_id FROM ods_payment_info"
 
 
 class WorkflowTests(unittest.TestCase):
@@ -18,7 +20,7 @@ class WorkflowTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "数仓 测试"
-        for path in ("workflow", "config", "templates", "scripts", "knowledge", "docs",
+        for path in ("workflow", "validators", "config", "templates", "scripts", "knowledge", "docs",
                      ".codex/agents", ".agents/skills", "examples/order_payment"):
             shutil.copytree(ROOT / path, self.root / path, ignore=shutil.ignore_patterns("__pycache__"))
         self.flow = Workflow(self.root)
@@ -51,10 +53,10 @@ class WorkflowTests(unittest.TestCase):
             if name == "issues.json":
                 value = "[]"
             if name.endswith(".sql"):
-                value = "SELECT 1"
+                value = DDL if name == "schema.sql" else "SELECT 1"
             (folder / name).write_text(value, encoding="utf-8")
         if spec["id"] == "model_development":
-            (folder / "etl.sql").write_text("SELECT 1", encoding="utf-8")
+            (folder / "etl.sql").write_text(ETL, encoding="utf-8")
         return folder
 
     def approve(self, state):
@@ -168,7 +170,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("approval", state["stages"]["model_development"])
         self.assertEqual(state["stages"]["quality_review"]["status"], "INVALIDATED")
         self.assertEqual((self.folder / "history/blobs" / previous["files"]["schema.sql"]).read_bytes(),
-                         b"SELECT 1")
+                         DDL.encode())
         self.assertEqual(self.stage(self.execute("start", actor="甲"))["version"], 2)
 
     def test_original_input_changed_before_archive(self):
@@ -185,8 +187,9 @@ class WorkflowTests(unittest.TestCase):
         with (self.root / "config/quality_rules.toml").open("a", encoding="utf-8") as f:
             f.write("\n# 改版\n")
         state = self.execute()
-        self.assertEqual(state["current_stage"], "quality_review")
-        self.assertEqual(state["stages"]["model_development"]["status"], "APPROVED")
+        self.assertEqual(state["current_stage"], "model_design")
+        self.assertEqual(state["stages"]["requirement_analysis"]["status"], "APPROVED")
+        self.assertEqual(state["stages"]["model_development"]["status"], "INVALIDATED")
 
     def test_missing_and_blank_artifacts(self):
         self.execute("start", actor="甲")
@@ -255,9 +258,11 @@ class WorkflowTests(unittest.TestCase):
         self.flow.create(name, "正式模式测试", self.source, "2026-01-15", domain="trade")
         with patch(__name__ + ".ID", name):
             self.folder = self.flow.folder(name)
-            self.advance(2)
-            with self.assertRaisesRegex(WorkflowError, "企业词根"):
-                self.execute("start", actor="开发")
+            self.advance(1)
+            self.draft()
+            with self.assertRaisesRegex(WorkflowError, "标准词根"):
+                self.execute("submit")
+            self.assertEqual(self.execute()["current_stage"], "model_design")
 
     def test_new_input_after_approval_stops_downstream(self):
         self.advance(1)
@@ -270,3 +275,70 @@ class WorkflowTests(unittest.TestCase):
         for name in (ID, "../DEMO-001", "REQ-002", "DEMO-B/../../A"):
             with self.assertRaises(WorkflowError):
                 self.create(name)
+
+    def test_no_hook_blocks_extra_script_and_allows_correction(self):
+        self.assertFalse((self.root / ".codex/hooks.json").exists())
+        self.advance(2)
+        folder = self.draft()
+        extra = folder / "nested" / "hidden.SQL"
+        extra.parent.mkdir()
+        extra.write_bytes(b"SELECT 1; DROP TABLE ods_payment_info")
+        with self.assertRaisesRegex(WorkflowError, "SEC001"):
+            self.execute("submit")
+        event = self.execute("history")[-1]
+        self.assertEqual(event["action"], "checks_rejected")
+        self.assertEqual(event["state"]["status"], "RUNNING")
+        issue = event["details"]["checks"]["issues"][0]
+        self.assertEqual((issue["file"], issue["statement"]), ("nested/hidden.SQL", 2))
+        extra.write_bytes(b"SELECT COUNT(*) FROM ods_order_info")
+        pending = self.execute("submit")
+        self.assertEqual(pending["status"], "PENDING_APPROVAL")
+        self.assertFalse(self.stage(pending)["checks"]["blocked"])
+
+    def test_approval_rechecks_parser(self):
+        self.advance(1)
+        self.draft()
+        pending = self.execute("submit")
+        with patch("sqlglot.__version__", "different"), self.assertRaisesRegex(ValueError, "版本"):
+            self.approve(pending)
+        self.assertEqual(self.execute()["status"], "PENDING_APPROVAL")
+
+    def test_read_only_validation_never_waits_for_writes(self):
+        self.advance(4)
+        folder = self.draft()
+        (folder / "checks.sql").write_bytes(ETL.encode())
+        with self.assertRaisesRegex(WorkflowError, "SEC001"):
+            self.execute("submit")
+        self.assertNotIn("result_binding", self.stage(self.execute()))
+
+    def test_warnings_remain_visible(self):
+        self.advance(2)
+        folder = self.draft()
+        (folder / "init.sql").write_bytes(b"SELECT * FROM ods_payment_info")
+        state = self.approve(self.execute("submit"))
+        checks = state["stages"]["model_development"]["checks"]
+        self.assertEqual(checks["issues"][0]["code"], "SQL002")
+        self.assertFalse(checks["executed"])
+
+    def test_missing_parser_does_not_pass(self):
+        self.advance(1)
+        self.draft()
+        with patch.dict(sys.modules, {"validators.sql_checker": None}):
+            with self.assertRaisesRegex(WorkflowError, "解析器"):
+                self.execute("submit")
+        self.assertEqual(self.execute()["status"], "RUNNING")
+
+    def test_rule_downgrade_rejected(self):
+        path = self.root / "config/quality_rules.toml"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace('severity = "block"', 'severity = "high"'), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "离线阻断规则"):
+            Workflow(self.root)
+
+    def test_init_cannot_replace_etl(self):
+        self.advance(2)
+        folder = self.draft()
+        (folder / "init.sql").write_bytes(ETL.encode())
+        (folder / "etl.sql").write_bytes(b"SELECT 1")
+        with self.assertRaisesRegex(WorkflowError, "DEV001"):
+            self.execute("submit")

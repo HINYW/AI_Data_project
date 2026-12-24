@@ -37,8 +37,16 @@ def load_templates(root):
         if profile["name"] != dialect or not profile["storage_format"]:
             raise ValueError(f"方言配置不一致 {dialect}")
     rules = config("quality_rules")
-    if rules["mode"] != "catalog_only" or not rules["rules"]:
-        raise ValueError("需要非空的候选规则清单")
+    mandatory = {"SQL001", "NAM001", "NAM002", "MOD001", "DEV001", "SEC001"}
+    if (rules["mode"] != "offline_static" or project["require_registered_word_roots"] is not True
+            or any(rules["rules"].get(code, {}).get("severity") != "block" for code in mandatory)):
+        raise ValueError("离线阻断规则或词根要求不可关闭")
+    if (set(rules["upstream"]) != set(project["layers"]) or
+            any(not isinstance(sources, list) or not set(sources) <= set(project["layers"])
+                for sources in rules["upstream"].values()) or
+            set(rules["rules"]) != mandatory | {"SQL002", "SQL003", "SQL004", "MOD002", "MOD003",
+                                               "DQ001", "DQ002", "DQ003"}):
+        raise ValueError("分层依赖或规则清单不完整")
     for code, rule in rules["rules"].items():
         if not rule["name"] or rule["severity"] not in {"block", "high", "warning"}:
             raise ValueError(f"无效规则 {code}")
