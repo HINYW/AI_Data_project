@@ -1,5 +1,89 @@
-# 工作流接口约定
+# 数仓需求工作流 · 第五阶段
 
-[五阶段声明](../config/workflow.toml)提供稳定的阶段 ID、角色、目录、主模板和审批要求。阶段 5 再实现状态转换、版本清单与审批留痕。当前演练只复制空白草稿，不改变审批状态。
+主会话负责汇总和记录用户决定。引擎负责一个需求的本地文件、交接顺序、审批及版本检查。全程离线，不调用模型、不连接数据库。模型执行、人工确认和数据库权限仍各自独立。
 
-每个真实需求在被 Git 忽略的 requirements 下独立保存。计划使用 00_input、五个阶段目录、history 和 state.json。由主会话提交审核，审批必须绑定版本，禁止依据模板文字推断通过。
+## 先试一次暂停与恢复
+
+在项目根目录运行，macOS 使用下方命令，Windows PowerShell 将 python3 换为 py -3。DEMO-005 是新建的隔离演练编号。若已存在，改用新编号。不要覆盖旧版脚本生成的 DEMO-001。
+
+```bash
+python3 -m workflow.cli create DEMO-005 --demo --title "订单演练" --source examples/order_payment/README.md --partition 2026-01-15
+python3 -m workflow.cli start DEMO-005 --actor analyst
+python3 -m workflow.cli pause DEMO-005 --note "等待口径确认"
+python3 -m workflow.cli resume DEMO-005
+python3 -m workflow.cli status DEMO-005 --full
+python3 -m workflow.cli history DEMO-005
+```
+
+执行后回到原来的 RUNNING，未作任何审批。create 只复制指定单个普通文件。可在首次 start 前补充材料到 00_input。正式任务使用 REQ-001 等独立编号，去掉 --demo，附 --domain 及 --dialect spark 或 hive。正式开发要求所选业务域存在适用且已批准的企业词根。当前仅有演示词根。
+
+## 当前阶段如何交付
+
+命令返回 revision（整个需求的修订号）、current_stage、version（当前阶段的版本）、run（本次运行标识）和 directory（相对需求目录）。未启动阶段的版本为零。使用 status --full 获取完整清单。脚本以非零退出码报告错误，遇到中断先查状态再重试。
+
+1. start 创建版本专属子目录，例如 01_analysis/v0001-随机标识。主会话将 directory、输入路径和上游批准版本传给角色，只允许在本次目录交付。上游文件位置见 stages 中的 directory。旧版本可查，不能原地替换。
+2. 按[流程声明](../config/workflow.toml)填写主报告和 companions 配套文件。请替换示例文字。空白模板、空文件和无效 JSON 不能提交。正式有效性仍需人工核实。开发阶段除 init.sql 和 schedule.md，至少交付一个额外 .sql 文件。
+3. 执行 submit。普通阶段通过文件检查即进入 PENDING_APPROVAL。提交后不要直接修改已冻结的交付文件。向审核人说明需求、阶段、版本、影响和未解决事项。仅在收到真实明确决定后使用 approve 或 reject。
+4. 审批通过只开放下一阶段，仍需 start。最终人工验收后进入 COMPLETED，执行 archive 核对五个批准记录和全部当前快照并封存。归档完成后只允许查询状态或历史。
+
+| 阶段 ID | 主报告 | 配套文件 |
+| --- | --- | --- |
+| requirement_analysis | requirements.md | metrics.json、dependencies.json、mapping.md、questions.md |
+| model_design | design.md | schema.sql、dictionary.json、lineage.json、reuse.md |
+| model_development | implementation.md | init.sql、schedule.md、目标表脚本 |
+| quality_review | review.md | issues.json |
+| data_validation | validation.md | checks.sql、assertions.json，收到执行证据后另交 results.json |
+
+下面是各自独立的命令示例。批准与驳回二选一，示例文字不构成任何授权。--revision 是可选的并发保护，使用 status 返回的当前值。建议主会话每次写操作都携带该参数。
+
+```bash
+python3 -m workflow.cli submit DEMO-005 --stage requirement_analysis
+python3 -m workflow.cli approve DEMO-005 --stage requirement_analysis --version 1 --actor "演练审核人" --note "演示口径已核对"
+python3 -m workflow.cli reject DEMO-005 --stage requirement_analysis --version 1 --actor "演练审核人" --note "补充跨日规则"
+python3 -m workflow.cli rework DEMO-005 --target model_design --actor "演练审核人" --note "重核粒度"
+python3 -m workflow.cli fail DEMO-005 --note "阶段执行异常，需检查输入"
+python3 -m workflow.cli archive DEMO-005
+```
+
+## 独立质检与数据验证
+
+质检的 --actor 必须与开发执行者不同。issues.json 使用数组，无发现时写 []。每项至少写 severity（block、high、warning）、status（open、resolved）及 evidence。按角色说明补充规则、位置、影响和复查依据。未解决的 block 禁止提交，其他未关闭问题随最终状态保留。
+
+验证分两次提交。先准备 validation.md 计划、只读 checks.sql 和 assertions.json。首次提交不带 results.json，进入 WAITING_RESULT。此时可以更新报告和补充结果，改动校验脚本或断言会使该版本失效。下面以测试数据举例。
+
+```json
+{
+  "pay_cents": {
+    "purpose": "核对当日成功支付金额（分）",
+    "basis": "经确认的虚构订单预期",
+    "script": "checks.sql",
+    "engine": "spark",
+    "partition": "2026-01-15",
+    "expected": 15000,
+    "compare": "eq",
+    "tolerance": 0
+  }
+}
+```
+
+只有取得对应版本的脱敏执行结果后，才将 status 中的 result_binding 全部字段复制到 results.json 顶层，并在同一对象内增加 source、executed_at（含时区的 ISO 时间）、engine_version 和 actual（断言编号到实测标量的映射）。禁止从预期文件捏造实测。当前只支持等值、零容差和相同 JSON 类型，建议金额使用整数分。数量、编号、脚本摘要或结果不符时保留拒绝事件，未通过前禁止放行。核对报告后再次 submit，等待最终人工确认。
+
+## 返工、恢复与历史
+
+| 情况 | 引擎行为 |
+| --- | --- |
+| reject | 保留意见和旧版，重新 start 得到新版本 |
+| rework | 退回已启动的指定阶段，目标阶段及下游失效，不动更早的有效批准 |
+| pause / resume | 暂停运行、待审或等待实测的任务，恢复到暂停前状态 |
+| fail | 记录运行失败原因及部分交付快照，重新 start 开新版本 |
+| 文件或规则变化 | status 和后续流转会重新比较文件摘要，持久化最早受影响阶段及下游的失效。修改后执行 start 重做 |
+| 进程中断 | 重开后查询 status。若仍在 RUNNING，在返回的原目录继续编辑，不重复 start |
+| 状态副本丢失 | 以最后一条原子提交的历史事件重建 state.json。同版本冲突、缺少中间事件或损坏的权威事件需核实备份，不自动猜测批准 |
+
+每个需求以 requirements/编号/history 下的顺序 JSON 事件为恢复依据。blobs 下按文件摘要保存输入、所选规则和产物原文。history 命令只读，列出全部事件及当时状态。status 在发现变化或缓存损坏时会写回修复结果。归档后以历史快照为准，现有目录不具备防篡改能力。
+
+本机写命令以操作系统文件锁串行化，进程退出自动释放。不要手动删除锁文件。编辑报告时避免并行提交。换电脑前停止写入，按批准的安全渠道单独迁移完整需求目录及对应项目版本。状态不在 Git 中，不适用于多机共享目录并发写入。
+
+## 当前限制
+
+执行者名称由操作者提供，不做身份认证。文件级检查不能判断报告语义、外部证据真伪或企业规则完整性。不得把本地审批当成写库授权。未实现第六阶段的 SQL 自动化审查或 Hooks。演示与正式记录使用不同编号和标志。

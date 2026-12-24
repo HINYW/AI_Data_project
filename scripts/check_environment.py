@@ -26,6 +26,8 @@ FILES = (
     ".agents/skills/workflow-management/SKILL.md", ".agents/skills/requirement-analysis/SKILL.md",
     ".agents/skills/dimensional-modeling/SKILL.md", ".agents/skills/sql-development/SKILL.md",
     ".agents/skills/sql-review/SKILL.md", ".agents/skills/data-validation/SKILL.md",
+    "workflow/README.md", "workflow/__init__.py", "workflow/engine.py", "workflow/cli.py",
+    "workflow/state.py", "workflow/artifacts.py", "workflow/approval.py",
     "scripts/check_knowledge.py", "knowledge/README.md", "knowledge/catalog.toml",
     "knowledge/templates/entry.md", "knowledge/business/pending.md",
     "knowledge/dialects/hive.md", "knowledge/dialects/spark.md",

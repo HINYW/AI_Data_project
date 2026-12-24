@@ -1,0 +1,52 @@
+"""在项目根目录执行 python -m workflow.cli --help。"""
+import argparse
+import json
+import sys
+from .engine import Workflow
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="AI 数仓离线工作流，不连接数据库")
+    sub = parser.add_subparsers(dest="action", required=True)
+    for action in ("create", "status", "start", "submit", "approve", "reject", "pause",
+                   "resume", "fail", "rework", "archive", "history"):
+        cmd = sub.add_parser(action)
+        cmd.add_argument("name", metavar="ID")
+        if action == "create":
+            cmd.add_argument("--title", required=True)
+            cmd.add_argument("--source", required=True)
+            cmd.add_argument("--partition", required=True)
+            cmd.add_argument("--dialect", choices=("spark", "hive"), default="spark")
+            cmd.add_argument("--domain", default="")
+            cmd.add_argument("--demo", action="store_true")
+        elif action not in ("status", "history"):
+            cmd.add_argument("--revision", type=int, help="预期需求修订号")
+            cmd.add_argument("--stage", required=action in ("approve", "reject"), default="")
+            cmd.add_argument("--actor", required=action in ("start", "approve", "reject", "rework"), default="")
+            cmd.add_argument("--note", required=action in ("fail", "approve", "reject", "rework"), default="")
+            if action in ("approve", "reject"):
+                cmd.add_argument("--version", type=int, required=True)
+            if action == "rework":
+                cmd.add_argument("--target", required=True)
+        if action != "history":
+            cmd.add_argument("--full", action="store_true", help="显示完整状态与摘要")
+    args = vars(parser.parse_args(argv))
+    action = args.pop("action")
+    full = args.pop("full", False)
+    try:
+        flow = Workflow()
+        result = flow.create(**args) if action == "create" else flow.execute(action=action, **args)
+        if action != "history" and not full:
+            key = result["current_stage"]
+            item = result["stages"][key]
+            result = {k: result[k] for k in ("id", "demo", "revision", "status", "current_stage")}
+            result.update({k: item[k] for k in ("version", "run", "directory", "files", "result_binding") if k in item})
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"[未执行或需核对状态] {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,6 +2,10 @@
 
 本项目计划用 Codex 和 Python 建设可审核、可返工、可续跑的数仓研发流程。当前可以在本地检查配置、复算虚构订单并导出五阶段模板。业务工作流的建设进度见[开发进度](docs/开发进度.md)。
 
+## 工作流引擎
+
+运行 `python3 -m workflow.cli --help`（Windows 使用 `py -3`）。[工作流指南](workflow/README.md)提供建档、审核、暂停、返工、验证和归档命令。每个需求的状态在本地 requirements 目录，需独立安全备份。
+
 ## 离线体验
 
 用 Python 3.11+ 在根目录运行 `python3 scripts/check_framework.py`，Windows 使用 `py -3 scripts/check_framework.py`。预期得到 4 笔订单、3 名下单用户、2 名支付用户、去重后 150 元。
