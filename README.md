@@ -12,6 +12,10 @@
 
 [五个角色与六项技能](docs/第三阶段角色与技能.md)已提供项目配置和只读演练。用 `python3 scripts/check_roles.py --demo` 预览交接。演示不调用模型，也不创建真实审批。
 
+## 知识库
+
+[十五类知识与维护说明](knowledge/README.md)包含项目约定和虚构订单样例。运行 `python3 scripts/check_knowledge.py --demo --metric conversion_pct` 追溯示例指标。正式需求需另行确认企业依据。
+
 ## 换电脑继续开发
 
 1. 按[跨平台迁移指南](docs/跨平台迁移指南.md)用私有仓库或离线包取得副本，核对提交号。

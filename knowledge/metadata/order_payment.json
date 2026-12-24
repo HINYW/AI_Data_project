@@ -1,0 +1,30 @@
+{
+  "scope": "example:order_payment",
+  "tables": {
+    "ods_user_info": {
+      "grain": "一个用户当前快照", "key": "user_id",
+      "fields": {"user_id":"STRING","region":"STRING","channel":"STRING"}
+    },
+    "ods_order_info": {
+      "grain": "一个订单", "key": "order_id",
+      "fields": {"order_id":"STRING","user_id":"STRING","order_dt":"DATE"},
+      "references": {"user_id":"ods_user_info.user_id"}
+    },
+    "ods_order_detail": {
+      "grain": "订单一条商品明细", "key": "detail_id",
+      "fields": {"detail_id":"STRING","order_id":"STRING","amount_cents":"BIGINT"},
+      "references": {"order_id":"ods_order_info.order_id"}
+    },
+    "ods_payment_info": {
+      "grain": "一次支付流水上报，同键允许完全相同的重复", "key":"payment_id",
+      "duplicate_policy":"identical_only",
+      "fields":{"payment_id":"STRING","order_id":"STRING","pay_dt":"DATE","status":"STRING","amount_cents":"BIGINT"},
+      "references":{"order_id":"ods_order_info.order_id"}
+    },
+    "ods_refund_info": {
+      "grain":"一笔退款事件", "key":"refund_id",
+      "fields":{"refund_id":"STRING","payment_id":"STRING","refund_dt":"DATE","amount_cents":"BIGINT"},
+      "references":{"payment_id":"ods_payment_info.payment_id"}
+    }
+  }
+}

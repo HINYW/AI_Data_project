@@ -1,0 +1,9 @@
+{
+  "scope": "example:order_payment",
+  "models": {
+    "dim_user": {"grain":"当前每用户一行","key":["user_id"],"fields":["user_id","region","channel"],"reuse":"仅用于当前属性，不支持历史时点分析"},
+    "dwd_trade_payment": {"grain":"每笔去重成功支付","key":["payment_id"],"fields":["payment_id","user_id","pay_dt","amount_cents"],"reuse":"用于支付毛额与人数，不适合失败率和退款净额"},
+    "dws_trade_user_di": {"grain":"每业务日每用户一行，覆盖当日下单或支付用户的并集","key":["dt","user_id"],"fields":["dt","user_id","order_count","has_pay","pay_cents"],"reuse":"先分别聚合订单和支付，再按日期与用户合并，缺少一侧时计零"},
+    "ads_trade_overview_di": {"grain":"全站每日一行","key":["dt"],"fields":["dt","order_count","order_users","pay_users","pay_cents","conversion_pct"],"reuse":"用于全站概览，不能拆出渠道明细"}
+  }
+}

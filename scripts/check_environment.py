@@ -26,6 +26,16 @@ FILES = (
     ".agents/skills/workflow-management/SKILL.md", ".agents/skills/requirement-analysis/SKILL.md",
     ".agents/skills/dimensional-modeling/SKILL.md", ".agents/skills/sql-development/SKILL.md",
     ".agents/skills/sql-review/SKILL.md", ".agents/skills/data-validation/SKILL.md",
+    "scripts/check_knowledge.py", "knowledge/README.md", "knowledge/catalog.toml",
+    "knowledge/templates/entry.md", "knowledge/business/pending.md",
+    "knowledge/dialects/hive.md", "knowledge/dialects/spark.md",
+    *(f"knowledge/standards/{name}.md" for name in (
+        "warehouse_layers", "dimensional_modeling", "table_naming", "column_naming",
+        "data_types", "sql_development", "sql_performance", "data_quality", "data_security",
+    )),
+    *(f"knowledge/{name}/order_payment.json" for name in (
+        "word_roots", "metadata", "metrics", "glossary", "models", "lineage",
+    )),
 )
 
 

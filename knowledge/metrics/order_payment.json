@@ -1,0 +1,12 @@
+{
+  "scope": "example:order_payment",
+  "grain": "全站每日",
+  "timezone": "Asia/Shanghai",
+  "metrics": {
+    "order_count": {"name":"下单订单数","unit":"笔","formula":"按 order_dt 统计唯一 order_id","empty":0},
+    "order_users": {"name":"下单用户数","unit":"人","formula":"按 order_dt 统计唯一 user_id","empty":0},
+    "pay_users": {"name":"支付用户数","unit":"人","formula":"成功流水按 pay_dt 取唯一用户，允许支付历史订单","empty":0},
+    "pay_cents": {"name":"成功支付金额","unit":"分","formula":"遇到同键冲突停止核算，完全相同的重复流水只取一次，按 pay_dt 汇总 success 金额，不扣退款","empty":0},
+    "conversion_pct": {"name":"同日用户转化率","unit":"%","formula":"100 × 同日下单且支付的去重人数 / 同日下单用户数，最后四舍五入保留两位","empty":null}
+  }
+}

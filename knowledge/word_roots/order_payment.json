@@ -1,0 +1,11 @@
+{
+  "scope": "example:order_payment",
+  "roots": {
+    "ods": "原始层", "dim": "维度层", "dwd": "明细层", "dws": "汇总层", "ads": "应用层",
+    "trade": "交易", "user": "用户", "order": "订单", "payment": "支付流水", "pay": "支付行为",
+    "refund": "退款", "detail": "明细", "info": "信息", "id": "标识", "dt": "日期",
+    "status": "状态", "region": "地区", "channel": "渠道", "amount": "金额", "cents": "分",
+    "count": "数量", "users": "用户数", "raw": "去重前", "conversion": "转化", "pct": "百分数",
+    "di": "日增量", "overview": "概览", "has": "存在标记"
+  }
+}

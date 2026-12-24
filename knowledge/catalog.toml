@@ -1,0 +1,191 @@
+# 每个文件一个版本单元，source 的 # 后为决策编号。
+
+[[entries]]
+id = "warehouse_layers"
+category = "分层"
+status = "active"
+scope = "project"
+version = "1.0"
+source = "docs/技术决策记录.md#007"
+path = "standards/warehouse_layers.md"
+roles = ["model-designer", "model-developer", "quality-reviewer"]
+
+[[entries]]
+id = "dimensional_modeling"
+category = "维度建模"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "standards/dimensional_modeling.md"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "table_naming"
+category = "表命名"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "standards/table_naming.md"
+roles = ["model-designer", "model-developer", "quality-reviewer"]
+
+[[entries]]
+id = "column_naming"
+category = "字段命名"
+status = "active"
+scope = "project"
+version = "1.0"
+source = "docs/技术决策记录.md#012"
+path = "standards/column_naming.md"
+roles = ["model-designer", "model-developer", "quality-reviewer"]
+
+[[entries]]
+id = "data_types"
+category = "数据类型"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "standards/data_types.md"
+roles = ["model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "sql_development"
+category = "SQL 开发"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "standards/sql_development.md"
+roles = ["model-developer", "quality-reviewer"]
+
+[[entries]]
+id = "sql_performance"
+category = "SQL 性能"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "standards/sql_performance.md"
+roles = ["model-designer", "model-developer", "quality-reviewer"]
+
+[[entries]]
+id = "data_quality"
+category = "数据质量"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "standards/data_quality.md"
+roles = ["requirement-analyst", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "data_security"
+category = "数据安全"
+status = "active"
+scope = "project"
+version = "1.0"
+source = "docs/技术决策记录.md#008、009"
+path = "standards/data_security.md"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "word_roots"
+category = "标准词根"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/input.json"
+path = "word_roots/order_payment.json"
+roles = ["model-designer", "model-developer", "quality-reviewer"]
+
+[[entries]]
+id = "metadata"
+category = "表元数据"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/input.json"
+path = "metadata/order_payment.json"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "models"
+category = "公共模型与维度"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "models/order_payment.json"
+roles = ["model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "glossary"
+category = "业务术语"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "glossary/order_payment.json"
+roles = ["requirement-analyst", "model-designer", "data-validator"]
+
+[[entries]]
+id = "metrics"
+category = "指标口径"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/README.md"
+path = "metrics/order_payment.json"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "lineage"
+category = "数据血缘"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "examples/order_payment/input.json"
+path = "lineage/order_payment.json"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "spark"
+category = "SQL 开发"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "config/dialects/spark.toml"
+path = "dialects/spark.md"
+roles = ["model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "hive"
+category = "SQL 开发"
+status = "example"
+scope = "example:order_payment"
+version = "1.0"
+source = "config/dialects/hive.toml"
+path = "dialects/hive.md"
+roles = ["model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "pending"
+category = "业务术语"
+status = "pending"
+scope = "enterprise"
+version = "1.0"
+source = "docs/技术决策记录.md"
+path = "business/pending.md"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]
+
+[[entries]]
+id = "entry"
+category = "业务术语"
+status = "template"
+scope = "template"
+version = "1.0"
+source = "docs/开发方案.md"
+path = "templates/entry.md"
+roles = ["requirement-analyst", "model-designer", "model-developer", "quality-reviewer", "data-validator"]

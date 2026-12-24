@@ -1,0 +1,23 @@
+{
+  "scope": "example:order_payment",
+  "columns": {
+    "dim_user.user_id":["ods_user_info.user_id"],
+    "dim_user.region":["ods_user_info.region"],
+    "dim_user.channel":["ods_user_info.channel"],
+    "dwd_trade_payment.payment_id":["ods_payment_info.payment_id","ods_payment_info.status"],
+    "dwd_trade_payment.user_id":["ods_payment_info.order_id","ods_order_info.order_id","ods_order_info.user_id","dwd_trade_payment.payment_id"],
+    "dwd_trade_payment.pay_dt":["ods_payment_info.pay_dt","dwd_trade_payment.payment_id"],
+    "dwd_trade_payment.amount_cents":["ods_payment_info.amount_cents","dwd_trade_payment.payment_id"],
+    "dws_trade_user_di.dt":["ods_order_info.order_dt","dwd_trade_payment.pay_dt"],
+    "dws_trade_user_di.user_id":["ods_order_info.user_id","dwd_trade_payment.user_id"],
+    "dws_trade_user_di.order_count":["ods_order_info.order_id","ods_order_info.order_dt","ods_order_info.user_id"],
+    "dws_trade_user_di.has_pay":["dwd_trade_payment.payment_id","dwd_trade_payment.pay_dt","dwd_trade_payment.user_id"],
+    "dws_trade_user_di.pay_cents":["dwd_trade_payment.amount_cents","dwd_trade_payment.pay_dt","dwd_trade_payment.user_id"],
+    "ads_trade_overview_di.dt":["dws_trade_user_di.dt"],
+    "ads_trade_overview_di.order_count":["dws_trade_user_di.order_count"],
+    "ads_trade_overview_di.order_users":["dws_trade_user_di.order_count"],
+    "ads_trade_overview_di.pay_users":["dws_trade_user_di.has_pay"],
+    "ads_trade_overview_di.pay_cents":["dws_trade_user_di.pay_cents"],
+    "ads_trade_overview_di.conversion_pct":["dws_trade_user_di.order_count","dws_trade_user_di.has_pay","dws_trade_user_di.user_id"]
+  }
+}
