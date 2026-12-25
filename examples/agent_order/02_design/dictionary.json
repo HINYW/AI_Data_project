@@ -1,0 +1,50 @@
+{
+  "requirement_id": "DEMO-AGENT-001",
+  "version": 1,
+  "run": "v0001-06d9e7025116",
+  "analysis": "v0001-c15a3b3ed1ff",
+  "scope": "example:order_payment",
+  "timezone": "Asia/Shanghai",
+  "word_roots": "knowledge/word_roots/order_payment.json@1.0",
+  "naming": "字段按下划线拆分为标准词根，dt 表示日期，cents 表示人民币分，pct 表示百分数。",
+  "constraints": "非空与唯一性为逻辑约束。列按 DDL 顺序列出，最后一列 dt 为静态分区列，格式 yyyy-MM-dd。",
+  "tables": {
+    "dwd_trade_payment": {
+      "grain": "每笔去重成功支付一行",
+      "key": ["payment_id"],
+      "partition": "dt",
+      "columns": [
+        {"name":"payment_id","type":"STRING","nullable":false,"description":"支付事件唯一编号，保留前导零"},
+        {"name":"user_id","type":"STRING","nullable":false,"description":"全期订单唯一映射出的下单用户编号"},
+        {"name":"pay_dt","type":"DATE","nullable":false,"description":"支付发生日，北京时间"},
+        {"name":"amount_cents","type":"BIGINT","nullable":false,"unit":"分","description":"单笔成功毛额"},
+        {"name":"dt","type":"STRING","nullable":false,"description":"支付发生日分区，与 pay_dt 一致"}
+      ]
+    },
+    "dws_trade_user_di": {
+      "grain": "每日每名下单或成功支付用户一行",
+      "key": ["dt","user_id"],
+      "partition": "dt",
+      "columns": [
+        {"name":"user_id","type":"STRING","nullable":false,"description":"下单与成功支付用户并集中的唯一用户"},
+        {"name":"order_count","type":"BIGINT","nullable":false,"unit":"笔","description":"该用户当日唯一下单数，无订单取 0"},
+        {"name":"has_pay","type":"TINYINT","nullable":false,"values":[0,1],"description":"当日至少一笔成功流水取 1，否则取 0，不以金额判断"},
+        {"name":"pay_cents","type":"BIGINT","nullable":false,"unit":"分","description":"该用户当日成功毛额，无支付取 0"},
+        {"name":"dt","type":"STRING","nullable":false,"description":"下单或支付发生的业务日分区"}
+      ]
+    },
+    "ads_trade_overview_di": {
+      "grain": "全站每业务日一行",
+      "key": ["dt"],
+      "partition": "dt",
+      "columns": [
+        {"name":"order_count","type":"BIGINT","nullable":false,"unit":"笔","empty":0,"description":"当日唯一下单数，辅助核对"},
+        {"name":"order_users","type":"BIGINT","nullable":false,"unit":"人","empty":0,"description":"当日下单用户数"},
+        {"name":"pay_users","type":"BIGINT","nullable":false,"unit":"人","empty":0,"description":"当日成功支付用户数，含支付历史订单的人"},
+        {"name":"pay_cents","type":"BIGINT","nullable":false,"unit":"分","empty":0,"description":"当日成功毛额，不扣退款"},
+        {"name":"conversion_pct","type":"DECIMAL(7,2)","nullable":true,"unit":"%","empty":null,"description":"当日既下单又成功支付人数占下单人数的百分数，范围 0.00 至 100.00，仅下单人数为零时为空"},
+        {"name":"dt","type":"STRING","nullable":false,"description":"全站统计日分区，完整空日也保留一行"}
+      ]
+    }
+  }
+}

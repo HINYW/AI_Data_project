@@ -1,0 +1,21 @@
+{
+  "requirement_id": "DEMO-AGENT-001",
+  "version": 1,
+  "run": "v0001-c15a3b3ed1ff",
+  "source": "00_input/input.json",
+  "date_field": "$.dt",
+  "basis": ["metadata@1.0", "dimensional_modeling@1.0", "lineage@1.0"],
+  "tables": {
+    "ods_order_info": {"grain": "每订单一行", "key": "order_id", "fields": ["order_id","user_id","order_dt"], "rows": 4, "purpose": "下单及支付用户归属"},
+    "ods_payment_info": {"grain": "每次流水上报一行", "event_key": "payment_id", "fields": ["payment_id","order_id","pay_dt","status","amount_cents"], "rows": 6, "distinct_events": 5, "purpose": "支付事件，同键完全重复合并，内容冲突停止"},
+    "ods_user_info": {"grain": "用户当前快照", "key": "user_id", "fields": ["user_id","region","channel"], "rows": 3, "purpose": "当前属性，本次不关联"},
+    "ods_order_detail": {"grain": "每商品明细一行", "key": "detail_id", "fields": ["detail_id","order_id","amount_cents"], "rows": 5, "purpose": "仅说明关联风险"},
+    "ods_refund_info": {"grain": "每退款一行", "key": "refund_id", "fields": ["refund_id","payment_id","refund_dt","amount_cents"], "rows": 2, "purpose": "毛额不扣退款，本次不关联"}
+  },
+  "relationships": [
+    {"from": "ods_payment_info.order_id", "to": "ods_order_info.order_id", "cardinality": "N:1", "used": true, "constraint": "取用户时查全期订单，归属应唯一"},
+    {"from": "ods_order_info.user_id", "to": "ods_user_info.user_id", "cardinality": "N:1", "used": false},
+    {"from": "ods_order_detail.order_id", "to": "ods_order_info.order_id", "cardinality": "N:1", "used": false},
+    {"from": "ods_refund_info.payment_id", "to": "ods_payment_info.payment_id", "cardinality": "N:1", "constraint": "仅对去重后的流水成立", "used": false}
+  ]
+}

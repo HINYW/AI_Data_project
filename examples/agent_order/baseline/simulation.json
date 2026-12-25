@@ -1,0 +1,466 @@
+{
+  "mode": "python_offline_simulation",
+  "sql_executed": false,
+  "database_connected": false,
+  "example": "DEMO-AGENT-001",
+  "version": "1.1.0",
+  "partition": "2026-01-15",
+  "simulated_at": "2026-12-25T09:44:42+00:00",
+  "python": "3.14.4",
+  "sqlglot": "30.41.0",
+  "sha256": {
+    "examples/order_payment/input.json": "ce646b1a8b1fd15b24dddd4ec0b4c4e218512d6dd01c852928b5f589637fbc68",
+    "examples/agent_order/05_validation/checks.sql": "bf1e5a0812d72eab8c2153666c1443db914f83d2ff61aa814976d7eb299b49f3",
+    "examples/agent_order/05_validation/assertions.json": "cd571a31ed8b100739cc223e4daf048323064094c1a0f4b7b12d5fcfabdf21ac",
+    "scripts/run_agent_demo.py": "494a636161a88b77b3ceac565ec097dd579a9a3937508093caa9031a427e5d41",
+    "scripts/order_replay.py": "d9faf191dbafe5905884dc7984f014f07cfd146b6287c61fe66054ed0a13a355"
+  },
+  "comparisons": [
+    {
+      "query": "Q01",
+      "key": "src_order_rows",
+      "purpose": "全期订单行数",
+      "expected": 4,
+      "simulated": 4,
+      "ok": true
+    },
+    {
+      "query": "Q01",
+      "key": "src_order_key_errors",
+      "purpose": "重复或空订单键多出行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q01",
+      "key": "src_order_missing",
+      "purpose": "订单必填缺失行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q01",
+      "key": "src_orders",
+      "purpose": "当日下单笔数",
+      "expected": 4,
+      "simulated": 4,
+      "ok": true
+    },
+    {
+      "query": "Q01",
+      "key": "src_order_users",
+      "purpose": "当日下单人数",
+      "expected": 3,
+      "simulated": 3,
+      "ok": true
+    },
+    {
+      "query": "Q02",
+      "key": "src_reports",
+      "purpose": "支付上报总数",
+      "expected": 6,
+      "simulated": 6,
+      "ok": true
+    },
+    {
+      "query": "Q02",
+      "key": "src_repeats",
+      "purpose": "完全重复多出行数",
+      "expected": 1,
+      "simulated": 1,
+      "ok": true
+    },
+    {
+      "query": "Q02",
+      "key": "src_conflicts",
+      "purpose": "同号异值流水数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q02",
+      "key": "src_payment_missing",
+      "purpose": "支付必填缺失行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q02",
+      "key": "src_other_status",
+      "purpose": "样例外非空状态组合数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q02",
+      "key": "src_orphans",
+      "purpose": "当日成功流水缺归属数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q03",
+      "key": "src_paid_events",
+      "purpose": "源成功事件数",
+      "expected": 3,
+      "simulated": 3,
+      "ok": true
+    },
+    {
+      "query": "Q03",
+      "key": "src_pay_cents",
+      "purpose": "源支付毛额（分）",
+      "expected": 15000,
+      "simulated": 15000,
+      "ok": true
+    },
+    {
+      "query": "Q04",
+      "key": "dwd_rows",
+      "purpose": "支付行数",
+      "expected": 3,
+      "simulated": 3,
+      "ok": true
+    },
+    {
+      "query": "Q04",
+      "key": "dwd_key_errors",
+      "purpose": "重复或空流水键多出行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q04",
+      "key": "dwd_invalid",
+      "purpose": "支付必填或日期异常数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q04",
+      "key": "dwd_pay_users",
+      "purpose": "支付人数",
+      "expected": 2,
+      "simulated": 2,
+      "ok": true
+    },
+    {
+      "query": "Q04",
+      "key": "dwd_cents",
+      "purpose": "支付毛额（分）",
+      "expected": 15000,
+      "simulated": 15000,
+      "ok": true
+    },
+    {
+      "query": "Q05",
+      "key": "dwd_event_diffs",
+      "purpose": "支付事件内容或出现次数不一致的组合数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_rows",
+      "purpose": "用户日行数",
+      "expected": 3,
+      "simulated": 3,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_key_errors",
+      "purpose": "重复或空用户键多出行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_invalid",
+      "purpose": "用户必填、枚举或活动异常数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_orders",
+      "purpose": "下单笔数",
+      "expected": 4,
+      "simulated": 4,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_order_users",
+      "purpose": "下单人数",
+      "expected": 3,
+      "simulated": 3,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_pay_users",
+      "purpose": "支付人数",
+      "expected": 2,
+      "simulated": 2,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_intersection",
+      "purpose": "同日交集人数",
+      "expected": 2,
+      "simulated": 2,
+      "ok": true
+    },
+    {
+      "query": "Q06",
+      "key": "dws_cents",
+      "purpose": "支付毛额（分）",
+      "expected": 15000,
+      "simulated": 15000,
+      "ok": true
+    },
+    {
+      "query": "Q07",
+      "key": "src_pay_users",
+      "purpose": "源支付人数",
+      "expected": 2,
+      "simulated": 2,
+      "ok": true
+    },
+    {
+      "query": "Q07",
+      "key": "src_intersection",
+      "purpose": "源同日交集人数",
+      "expected": 2,
+      "simulated": 2,
+      "ok": true
+    },
+    {
+      "query": "Q07",
+      "key": "dws_user_diffs",
+      "purpose": "用户日缺失、多出或内容异常行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "ads_rows",
+      "purpose": "全站日行数",
+      "expected": 1,
+      "simulated": 1,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "ads_invalid",
+      "purpose": "必填、范围或零分母处理异常行数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "order_count",
+      "purpose": "下单笔数",
+      "expected": 4,
+      "simulated": 4,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "order_users",
+      "purpose": "下单人数",
+      "expected": 3,
+      "simulated": 3,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "pay_users",
+      "purpose": "支付人数",
+      "expected": 2,
+      "simulated": 2,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "pay_cents",
+      "purpose": "支付毛额（分）",
+      "expected": 15000,
+      "simulated": 15000,
+      "ok": true
+    },
+    {
+      "query": "Q08",
+      "key": "conversion_pct",
+      "purpose": "同日用户转化率（百分数文本）",
+      "expected": "66.67",
+      "simulated": "66.67",
+      "ok": true
+    },
+    {
+      "query": "Q09",
+      "key": "next_order_users",
+      "purpose": "次日源下单人数",
+      "expected": 0,
+      "simulated": 0,
+      "ok": true
+    },
+    {
+      "query": "Q09",
+      "key": "next_history_payers",
+      "purpose": "次日源历史订单支付人数",
+      "expected": 1,
+      "simulated": 1,
+      "ok": true
+    },
+    {
+      "query": "Q09",
+      "key": "next_reference_pct",
+      "purpose": "次日源零分母参考转化率",
+      "expected": null,
+      "simulated": null,
+      "ok": true
+    }
+  ],
+  "scenarios": [
+    {
+      "case": "故意保留重复上报，检查重复键、事件差异、毛额（分）",
+      "observed": [
+        1,
+        1,
+        21000
+      ],
+      "wanted": [
+        1,
+        1,
+        21000
+      ],
+      "ok": true
+    },
+    {
+      "case": "两笔金额各错一元且方向相反，检查总额（分）与差异组合",
+      "observed": [
+        15000,
+        4
+      ],
+      "wanted": [
+        15000,
+        4
+      ],
+      "ok": true
+    },
+    {
+      "case": "重复 U1 用户日，检查源支付人数、重复键与差异行",
+      "observed": [
+        2,
+        1,
+        1
+      ],
+      "wanted": [
+        2,
+        1,
+        1
+      ],
+      "ok": true
+    },
+    {
+      "case": "非法支付标记，检查异常行和用户日差异",
+      "observed": [
+        1,
+        1
+      ],
+      "wanted": [
+        1,
+        1
+      ],
+      "ok": true
+    },
+    {
+      "case": "同号跨日异状态，先检冲突",
+      "observed": 1,
+      "wanted": 1,
+      "ok": true
+    },
+    {
+      "case": "当日成功支付缺少订单归属",
+      "observed": 1,
+      "wanted": 1,
+      "ok": true
+    },
+    {
+      "case": "支付金额缺失",
+      "observed": 1,
+      "wanted": 1,
+      "ok": true
+    },
+    {
+      "case": "新增同额不同号支付，检查毛额（分）",
+      "observed": 19000,
+      "wanted": 19000,
+      "ok": true
+    },
+    {
+      "case": "2026-01-16 独立内存推演，按单量、下单人数、支付人数、金额（分）、转化率排列",
+      "observed": [
+        0,
+        0,
+        1,
+        2000,
+        null
+      ],
+      "wanted": [
+        0,
+        0,
+        1,
+        2000,
+        null
+      ],
+      "ok": true
+    },
+    {
+      "case": "2026-01-17 独立内存推演，按单量、下单人数、支付人数、金额（分）、转化率排列",
+      "observed": [
+        0,
+        0,
+        0,
+        0,
+        null
+      ],
+      "wanted": [
+        0,
+        0,
+        0,
+        0,
+        null
+      ],
+      "ok": true
+    },
+    {
+      "case": "有下单无支付，检查转化率（%）",
+      "observed": "0.00",
+      "wanted": "0.00",
+      "ok": true
+    },
+    {
+      "case": "同样输入再次计算，三层内容一致",
+      "observed": true,
+      "wanted": true,
+      "ok": true
+    }
+  ]
+}

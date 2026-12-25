@@ -1,0 +1,23 @@
+{
+  "requirement_id": "DEMO-AGENT-001",
+  "version": 1,
+  "run": "v0001-c15a3b3ed1ff",
+  "scope": "example:order_payment",
+  "grain": "全站每日一行",
+  "dt": "2026-01-15",
+  "timezone": "Asia/Shanghai",
+  "basis": ["00_input/README.md:3,7-9,13", "00_input/input.json:2,8-13,21-28", "metrics@1.0", "glossary@1.0"],
+  "sets": {
+    "A": "ods_order_info 中 order_dt 等于 dt 的订单，不限支付状态",
+    "O": "A 中唯一 user_id 集合",
+    "S": "ods_payment_info 全输入按 payment_id 核对，同号内容冲突停止，完全重复仅取一次。保留 pay_dt 等于 dt 且 status 等于 success 的流水",
+    "P": "S 按 order_id 在完整 ods_order_info 中取唯一归属，再对 user_id 去重"
+  },
+  "metrics": {
+    "order_count": {"name": "下单订单数", "role": "粒度核对", "formula": "A 中不同 order_id 个数", "unit": "笔", "empty": 0, "expected": 4},
+    "order_users": {"name": "下单用户数", "formula": "|O|", "unit": "人", "empty": 0, "expected": 3},
+    "pay_users": {"name": "支付用户数", "formula": "|P|，含支付历史订单的用户", "unit": "人", "empty": 0, "expected": 2},
+    "pay_cents": {"name": "成功支付金额", "formula": "累加 S.amount_cents，不扣退款", "unit": "人民币分", "empty": 0, "expected": 15000},
+    "conversion_pct": {"name": "同日用户转化率", "formula": "100 × |O ∩ P| / |O|，最后四舍五入至两位小数", "numerator": "同日既下单又支付的唯一用户数，不要求订单相同", "denominator": "order_users", "unit": "%", "empty": null, "zero_denominator": null, "expected": "66.67"}
+  }
+}

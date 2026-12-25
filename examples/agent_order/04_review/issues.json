@@ -1,0 +1,26 @@
+[
+  {
+    "rule": null,
+    "title": "补充发现：全输入检查的物理读取成本未知",
+    "severity": "warning",
+    "status": "open",
+    "location": "03_development/init.sql:6-60、dwd_trade_payment.sql:3-14、schedule.md:10",
+    "evidence": "两次静态报告均将 ods_order_info 和 ods_payment_info 列为缺少分区资料的源表。init 三次按五列去重，DWD 再次去重。预检和写入跨语句，实际扫描与交换次数未知。",
+    "impact": "规模扩大时可能反复扫描和交换数据。按当日截断又会遗漏跨日冲突和历史订单归属。未判定为 SQL003 违规。",
+    "recommendation": "保持全输入语义，补充分区与快照元数据。在获授权环境评估扫描范围、交换量及去重结果复用。",
+    "rework_stage": "model_development",
+    "retest": "若优化，比较相同快照的冲突集合、缺失归属、事件数、人数和金额，核实计划与扫描成本。"
+  },
+  {
+    "rule": null,
+    "title": "补充发现：分步停止及恢复依赖尚未接入的调度器",
+    "severity": "warning",
+    "status": "open",
+    "location": "03_development/schedule.md:3,9-10,14-23、init.sql:25-55、dwd_trade_payment.sql:3-14",
+    "evidence": "DWD 仅折叠完全一致的上报并内联订单。全局冲突、归属检查依赖同一快照的前置步骤，跨层对账需要调度器读取结果并决定是否继续。三个覆盖写没有跨表事务。",
+    "impact": "跳过预检或更换快照可能漏算或重复入账。中途失败可能留下不同批次的分区。",
+    "recommendation": "实际运行前落实完整结果读取、快照绑定、异常即停、隔离发布与三表共同恢复。继续禁止单独运行写语句。",
+    "rework_stage": "model_development",
+    "retest": "获授权后用同号异值、缺失订单、空分区和中途失败样例核实停止点及恢复，再比对同批重跑和非目标日分区。"
+  }
+]

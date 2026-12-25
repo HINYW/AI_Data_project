@@ -1,0 +1,59 @@
+{
+  "requirement_id": "DEMO-AGENT-001",
+  "version": 1,
+  "run": "v0001-06d9e7025116",
+  "analysis": "v0001-c15a3b3ed1ff",
+  "input": "00_input/input.json",
+  "parameter": {"$.dt":"北京时间业务日，2026-01-15"},
+  "notation": "每个目标字段的直接依赖包含 columns 所列源列和同表 controls 所列公共筛选、分组、关联及质量控制列。rules 与 columns 按目标字段一一对应。",
+  "controls": {
+    "dwd_trade_payment": {
+      "sources": ["$.dt","ods_payment_info.payment_id","ods_payment_info.order_id","ods_payment_info.pay_dt","ods_payment_info.status","ods_payment_info.amount_cents","ods_order_info.order_id","ods_order_info.user_id"],
+      "rule": "全输入核对 payment_id，其余四项任一不一致即停止，完全重复折叠。再取 pay_dt 等于业务日且 status 为 success 的流水，按 order_id 多对一查全期订单归属。缺失或非唯一阻断交付。"
+    },
+    "dws_trade_user_di": {
+      "sources": ["$.dt","ods_order_info.order_id","ods_order_info.order_dt","ods_order_info.user_id","dwd_trade_payment.dt","dwd_trade_payment.pay_dt","dwd_trade_payment.user_id"],
+      "rule": "分别筛下单日和支付分区等于业务日，检查支付发生日与分区一致。各自按业务日和用户聚合，再以这两列一对一全外连接。仅缺侧补零。"
+    },
+    "ads_trade_overview_di": {
+      "sources": ["$.dt","dws_trade_user_di.dt","dws_trade_user_di.user_id"],
+      "rule": "筛选指定分区并核对用户唯一。对完整分区做无分组的全站聚合，空输入仍输出一行。"
+    }
+  },
+  "columns": {
+    "dwd_trade_payment.payment_id": ["ods_payment_info.payment_id","ods_payment_info.status"],
+    "dwd_trade_payment.user_id": ["ods_payment_info.order_id","ods_order_info.order_id","ods_order_info.user_id"],
+    "dwd_trade_payment.pay_dt": ["ods_payment_info.pay_dt"],
+    "dwd_trade_payment.amount_cents": ["ods_payment_info.amount_cents"],
+    "dwd_trade_payment.dt": ["$.dt","ods_payment_info.pay_dt"],
+    "dws_trade_user_di.user_id": ["ods_order_info.user_id","dwd_trade_payment.user_id"],
+    "dws_trade_user_di.order_count": ["ods_order_info.order_id","ods_order_info.order_dt","ods_order_info.user_id"],
+    "dws_trade_user_di.has_pay": ["dwd_trade_payment.payment_id","dwd_trade_payment.user_id","dwd_trade_payment.pay_dt","dwd_trade_payment.dt"],
+    "dws_trade_user_di.pay_cents": ["dwd_trade_payment.amount_cents","dwd_trade_payment.user_id","dwd_trade_payment.pay_dt","dwd_trade_payment.dt"],
+    "dws_trade_user_di.dt": ["$.dt","ods_order_info.order_dt","dwd_trade_payment.pay_dt","dwd_trade_payment.dt"],
+    "ads_trade_overview_di.order_count": ["dws_trade_user_di.order_count"],
+    "ads_trade_overview_di.order_users": ["dws_trade_user_di.order_count","dws_trade_user_di.user_id"],
+    "ads_trade_overview_di.pay_users": ["dws_trade_user_di.has_pay","dws_trade_user_di.user_id"],
+    "ads_trade_overview_di.pay_cents": ["dws_trade_user_di.pay_cents"],
+    "ads_trade_overview_di.conversion_pct": ["dws_trade_user_di.order_count","dws_trade_user_di.has_pay","dws_trade_user_di.user_id"],
+    "ads_trade_overview_di.dt": ["$.dt","dws_trade_user_di.dt"]
+  },
+  "rules": {
+    "dwd_trade_payment.payment_id": "保留去重后的成功流水编号，不按订单号合并拆分支付。",
+    "dwd_trade_payment.user_id": "按订单号取唯一用户，不限定下单日期。",
+    "dwd_trade_payment.pay_dt": "保留合法支付日 DATE。",
+    "dwd_trade_payment.amount_cents": "原样保留每笔整数分，不扣退款。",
+    "dwd_trade_payment.dt": "以业务日字符串静态分区，须与支付日相等。",
+    "dws_trade_user_di.user_id": "合并两侧用户编号，取非空值。",
+    "dws_trade_user_di.order_count": "按用户统计当日不同订单号数量，无下单填 0。",
+    "dws_trade_user_di.has_pay": "按用户判断是否存在成功支付编号，有则为 1，否则为 0。",
+    "dws_trade_user_di.pay_cents": "按用户求当日成功毛额，无支付填 0。",
+    "dws_trade_user_di.dt": "下单日、支付日任一有活动即归入该业务日分区。",
+    "ads_trade_overview_di.order_count": "当日用户订单数之和，空集为 0。",
+    "ads_trade_overview_di.order_users": "统计 order_count 大于 0 的用户行数，空集为 0。",
+    "ads_trade_overview_di.pay_users": "统计 has_pay 等于 1 的用户行数，空集为 0。",
+    "ads_trade_overview_di.pay_cents": "按日汇总用户成功毛额，空集为 0。",
+    "ads_trade_overview_di.conversion_pct": "100 乘以 order_count 大于 0 且 has_pay 等于 1 的人数，除以 order_count 大于 0 的人数，最后四舍五入至两位。零分母返回 NULL。",
+    "ads_trade_overview_di.dt": "静态写入业务日，空日也由 $.dt 提供。"
+  }
+}
