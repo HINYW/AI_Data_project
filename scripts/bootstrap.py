@@ -28,7 +28,7 @@ def main():
         run("scripts/check_roles.py")
         run("scripts/check_knowledge.py", "--demo")
         for name in ("test_handoff", "test_framework", "test_roles", "test_knowledge",
-                     "test_workflow", "test_validators"):
+                     "test_workflow", "test_validators", "test_e2e"):
             if not (ROOT / "tests" / (name + ".py")).is_file():
                 print(f"缺少测试文件 {name}.py，请检查项目是否完整。")
                 return 1

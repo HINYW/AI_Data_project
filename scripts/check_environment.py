@@ -14,6 +14,11 @@ FILES = (
     "docs/开发方案.md", "docs/开发进度.md", "docs/提示词手册.md",
     "docs/环境搭建指南.md", "docs/跨平台迁移指南.md", "docs/技术决策记录.md",
     "docs/项目交接说明.md", "docs/第一阶段架构评审.md",
+    "scripts/run_e2e_demo.py", "scripts/order_replay.py", "scripts/order_queries.py",
+    "examples/order_payment/e2e/README.md", "tests/test_e2e.py",
+    *(f"examples/order_payment/e2e/{name}.sql" for name in (
+        "schema", "init", "dwd", "dws", "ads", "checks",
+    )),
     "scripts/check_framework.py", "config/project.toml", "config/workflow.toml",
     "config/quality_rules.toml", "config/dialects/spark.toml", "config/dialects/hive.toml",
     "examples/order_payment/README.md", "examples/order_payment/input.json",

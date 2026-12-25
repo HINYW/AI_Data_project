@@ -9,19 +9,48 @@ def key(table):
     return ".".join(p.name for p in table.parts)
 
 
+def conjuncts(expression):
+    """只展开当前作用域顶层的 AND，避免误用 OR、否定和子查询内的条件。"""
+    term = expression.unnest()
+    if isinstance(term, exp.And):
+        yield from conjuncts(term.this)
+        yield from conjuncts(term.expression)
+    else:
+        yield term
+
+
 def lacks_filter(query, alias, column, single):
     where = query.args.get("where")
     if not where:
         return True
-    for predicate in where.find_all(exp.EQ, exp.GTE, exp.LTE, exp.LT, exp.GT, exp.In, exp.Between):
-        if predicate.find_ancestor(exp.Select) is not query:
+    for predicate in conjuncts(where.this):
+        if isinstance(predicate, exp.In):
+            values = predicate.expressions
+        elif isinstance(predicate, exp.Between):
+            values = [predicate.args["low"], predicate.args["high"]]
+        elif isinstance(predicate, (exp.EQ, exp.GTE, exp.LTE, exp.LT, exp.GT)):
+            values = [predicate.expression]
+        else:
             continue
         left = predicate.this
         if (isinstance(left, exp.Column) and left.name == column
                 and (left.table == alias or (single and not left.table))
-                and not predicate.find_ancestor(exp.Or) and predicate.find(exp.Literal)):
+                and values and all(isinstance(v, exp.Literal) for v in values)):
             return False
     return True
+
+
+def links_tables(on, right, earlier):
+    if not on or on.find(exp.Or):
+        return False
+    for term in conjuncts(on):
+        if not isinstance(term, (exp.EQ, exp.NullSafeEQ, exp.GTE, exp.LTE, exp.LT, exp.GT)):
+            continue
+        a, b = term.this.unnest(), term.expression.unnest()
+        if isinstance(a, exp.Column) and isinstance(b, exp.Column):
+            if (a.table == right and b.table in earlier) or (b.table == right and a.table in earlier):
+                return True
+    return False
 
 
 def sources(tree, target, schemas, policy, column, issue):
@@ -44,14 +73,15 @@ def sources(tree, target, schemas, policy, column, issue):
                     issue("MOD001", table, "存在自引用、未知来源层或不允许的上游层")
             if schemas.get(name, {}).get("partitioned") and lacks_filter(query, alias, column, len(selected) == 1):
                 issue("SQL003", table, "已知分区表未找到直接日期过滤，需核对读取范围")
+        base = query.args.get("from_")
+        earlier = {base.this.alias_or_name} if base and base.this.alias_or_name else set()
         for join in query.args.get("joins", []):
-            on = join.args.get("on")
-            if join.args.get("using"):
-                continue
-            refs = {c.table for c in on.find_all(exp.Column)} if on else set()
-            if (join.kind == "CROSS" or not on or len(refs) < 2
-                    or join.this.alias_or_name not in refs or on.find(exp.Or)):
+            right = join.this.alias_or_name
+            if join.kind == "CROSS" or (not join.args.get("using") and
+                                        not links_tables(join.args.get("on"), right, earlier)):
                 issue("SQL004", join, "缺少可靠的双侧关联条件，请核对关联基数及金额放大风险")
+            if right:
+                earlier.add(right)
     return dependencies
 
 

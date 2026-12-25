@@ -116,6 +116,22 @@ class StaticTests(unittest.TestCase):
             self.assertFalse(result["blocked"])
         self.assertFalse(codes(check("SELECT COUNT(*) FROM a JOIN b ON a.id=b.id")))
 
+    def test_join_must_link_sides_in_one_predicate(self):
+        for dialect in ("hive", "spark"):
+            for on in ("a.id=a.id AND b.id=b.id", "a.id=1 AND b.id=1", "a.id=c.id AND b.id=1"):
+                sql = "SELECT COUNT(*) FROM a JOIN b ON " + on
+                self.assertIn("SQL004", codes(check(sql, dialect=dialect)))
+            sql = "SELECT COUNT(*) FROM a JOIN b ON b.id=a.id JOIN c ON (b.id=c.id AND c.id>0)"
+            self.assertFalse(codes(check(sql, dialect=dialect)))
+
+    def test_partition_literal_must_belong_to_outer_filter(self):
+        prefix = "SELECT COUNT(*) FROM dwd_trade_payment p WHERE "
+        for term in ("p.dt IN (SELECT dt FROM x WHERE x.id=1)", "NOT (p.dt='x')",
+                     "p.dt = COALESCE(p.dt, 'x')"):
+            self.assertIn("SQL003", codes(check(prefix + term, schema=DDL)))
+        for term in ("p.dt IN ('x','y')", "p.dt BETWEEN 'x' AND 'y'", "(p.dt='x' AND p.id=1)"):
+            self.assertFalse(codes(check(prefix + term, schema=DDL)))
+
     def test_file_completeness(self):
         for files in ({"test.py": b"pass"}, {"file.json": b"{"}, {"a.sql": b"SELECT 1", "A.SQL": b"SELECT 2"},
                       {"a.md": b"\x00"}, {"a.md": b"  "}, {"a.md": b"\xff"}):
