@@ -1,4 +1,6 @@
+import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -58,6 +60,31 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(stamp, marker.stat().st_mtime_ns)
         self.assertEqual(config.read_bytes(), b"LOCAL_ONLY=1")
         self.assertTrue(check.probe_venv(self.root))
+
+    def test_quickstart_lifecycle(self):
+        """从手册提取参数，仅在临时项目中运行预期的工作流子命令。"""
+        manual = (self.root / "docs/V1使用手册.md").read_text(encoding="utf-8")
+        lines = re.search(r"```bash\n(.*?)\n```", manual, re.S).group(1).splitlines()
+        actions = ["create", "status", "start", "pause", "resume", "rework", "start", "status", "history"]
+        results = []
+        for line, action in zip(lines, actions, strict=True):
+            argv = shlex.split(line)
+            self.assertEqual(argv[:5], [".venv/bin/python", "-m", "workflow.cli", action, "DEMO-GUIDE"])
+            proc = subprocess.run([sys.executable, "-X", "utf8", *argv[1:]], cwd=self.root,
+                                  timeout=30, capture_output=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+            results.append(json.loads(proc.stdout))
+        self.assertEqual([item["status"] for item in results[:-1]],
+                         ["CREATED", "CREATED", "RUNNING", "PAUSED", "RUNNING",
+                          "INVALIDATED", "RUNNING", "RUNNING"])
+        self.assertEqual(results[2]["run"], results[4]["run"])
+        self.assertNotEqual(results[2]["run"], results[6]["run"])
+        self.assertEqual((results[6]["revision"], results[6]["version"]), (6, 2))
+        self.assertEqual([e["action"] for e in results[-1]],
+                         ["create", "start", "pause", "resume", "rework", "start"])
+        for step in (2, 6):
+            path = self.root / "requirements/DEMO-GUIDE" / results[step]["directory"]
+            self.assertTrue((path / "requirements.md").is_file())
 
     def test_foreign_venv_is_preserved(self):
         folder = self.root / ".venv"
