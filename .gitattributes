@@ -7,3 +7,5 @@
 *.xlsx binary
 *.zip binary
 *.bundle binary
+knowledge/enterprise export-ignore
+knowledge/enterprise/** export-ignore

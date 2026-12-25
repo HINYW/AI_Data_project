@@ -9,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     "Start-Windows.cmd", "scripts/bootstrap.py",
+    "scripts/enterprise_guard.py", "tests/test_enterprise_guard.py",
+    ".githooks/pre-commit", "docs/V1.2企业知识库隔离指南.md",
     "README.md", "AGENTS.md", "pyproject.toml", ".env.example",
     ".gitignore", ".gitattributes", "scripts/check_environment.py", "scripts/setup.py",
     "scripts/run_agent_demo.py", "tests/test_agent_demo.py", "docs/V1.1多Agent离线验收.md",

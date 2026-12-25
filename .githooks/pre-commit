@@ -1,0 +1,10 @@
+#!/bin/sh
+# Git 在工作树根目录运行。只检查本地边界，不连接任何远端。
+set -eu
+for python in .venv/bin/python .venv/Scripts/python.exe python3 python; do
+    if command -v "$python" >/dev/null 2>&1; then
+        exec "$python" -I -B -X utf8 scripts/enterprise_guard.py --staged
+    fi
+done
+echo 'Python 3.11+ required for enterprise isolation check.' >&2
+exit 1

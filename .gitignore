@@ -50,3 +50,6 @@ dist/
 # 本地迁移包
 /transfer/
 *.bundle
+
+# V1.2 企业内容、索引、依据和派生物只保留在本机。无尾斜杠也覆盖同名文件或链接。
+/knowledge/enterprise

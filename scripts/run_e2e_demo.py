@@ -11,6 +11,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.check_framework import calculate
+from scripts.enterprise_guard import copy_public_knowledge
 from scripts.check_knowledge import check_example, read_catalog
 from scripts.order_queries import APPROVED, evaluate
 from scripts.order_replay import diagnostics, materialize
@@ -40,7 +41,8 @@ def read(path):
 
 
 def isolate(root):
-    for name in ("config", "templates", "knowledge", "docs", "validators",
+    copy_public_knowledge(ROOT, root)
+    for name in ("config", "templates", "docs", "validators",
                  ".codex/agents", ".agents/skills", "examples/order_payment"):
         shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
 

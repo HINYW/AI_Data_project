@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts.enterprise_guard import copy_public_knowledge
 from workflow import state as store
 from workflow.engine import ROOT, Workflow, WorkflowError
 
@@ -20,7 +21,8 @@ class WorkflowTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "数仓 测试"
-        for path in ("workflow", "validators", "config", "templates", "scripts", "knowledge", "docs",
+        copy_public_knowledge(ROOT, self.root)
+        for path in ("workflow", "validators", "config", "templates", "scripts", "docs",
                      ".codex/agents", ".agents/skills", "examples/order_payment"):
             shutil.copytree(ROOT / path, self.root / path, ignore=shutil.ignore_patterns("__pycache__"))
         self.flow = Workflow(self.root)

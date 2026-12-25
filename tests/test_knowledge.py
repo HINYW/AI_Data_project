@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from scripts import check_knowledge as kb
+from scripts.enterprise_guard import copy_public_knowledge
 from scripts.check_framework import calculate
 
 
@@ -13,7 +14,8 @@ class KnowledgeTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "知识库 演练"
-        for folder in ("knowledge", "config", "examples/order_payment", "docs"):
+        copy_public_knowledge(kb.ROOT, self.root)
+        for folder in ("config", "examples/order_payment", "docs"):
             shutil.copytree(kb.ROOT / folder, self.root / folder)
         self.items, self.roles = kb.read_catalog(self.root)
         self.catalog = self.root / "knowledge/catalog.toml"
