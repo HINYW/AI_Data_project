@@ -51,17 +51,47 @@ class BoundaryTests(GuardFixture):
             guard.check(self.root, init=True)
         self.assertFalse(self.private.exists())
 
-    def test_no_follow_or_print_link(self):
+    def check_directory_link(self, create_link):
         self.private.mkdir()
         outside = self.root / "outside"
         outside.mkdir()
-        try:
-            (self.private / "sources").symlink_to(outside, target_is_directory=True)
-        except OSError:
-            self.skipTest("当前环境不能创建符号链接")
-        with self.assertRaisesRegex(guard.GuardError, "链接"):
+        link = self.private / "sources"
+        create_link(link, outside)
+        self.assertTrue(link.samefile(outside))
+        with self.assertRaisesRegex(guard.GuardError, "链接") as error:
             guard.check(self.root, init=True)
+        self.assertNotIn(str(outside), str(error.exception))
+        self.assertNotIn(link.name, str(error.exception))
         self.assertEqual(list(outside.iterdir()), [])
+
+    def create_symlink(self, link, outside):
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            if os.name == "nt" and exc.winerror == 1314:
+                self.skipTest("WinError 1314：当前令牌无创建符号链接权限，目录联接另测")
+            raise
+        self.assertTrue(link.is_symlink())
+
+    def test_no_follow_or_print_link(self):
+        self.check_directory_link(self.create_symlink)
+
+    @unittest.skipUnless(os.name == "nt", "Windows NTFS 目录联接")
+    def test_real_directory_junction(self):
+        import _winapi
+
+        def junction(link, outside):
+            _winapi.CreateJunction(str(outside), str(link))
+            info = link.lstat()
+            self.assertEqual(info.st_reparse_tag, stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+        self.check_directory_link(junction)
+
+    def test_symlink_privilege_errors_are_not_generic_skips(self):
+        # 其他文件系统故障必须暴露给调用者。
+        with patch.object(Path, "symlink_to", side_effect=FileNotFoundError("missing")):
+            with self.assertRaises(FileNotFoundError):
+                self.create_symlink(self.private, self.root)
 
     def test_reject_hard_link(self):
         self.private.mkdir()
@@ -171,7 +201,7 @@ class GitTests(GuardFixture):
         with self.assertRaisesRegex(guard.GuardError, "公共知识目录"):
             guard.check(self.root, staged=True)
 
-    def test_optional_commit_hook(self):
+    def check_commit_hook(self):
         (self.root / ".githooks/pre-commit").chmod(0o755)
         self.git("config", "core.hooksPath", ".githooks")
         self.git("commit", "-qm", "public fixture")
@@ -180,3 +210,17 @@ class GitTests(GuardFixture):
             self.git("commit", "-qm", "must not pass")
         self.assertIn("阻断".encode(), rejected.exception.stderr)
         self.assertEqual(self.git("rev-list", "--count", "HEAD").strip(), b"1")
+
+    def test_optional_commit_hook(self):
+        self.check_commit_hook()
+
+    def test_hook_ignores_store_alias_and_propagates_rejection(self):
+        # 临时仓库没有 .venv。即使 PATH 中有商店占位程序，也要找到可用的 Python。
+        aliases = self.root / "WindowsApps"
+        aliases.mkdir()
+        stub = aliases / "python3"
+        stub.write_bytes(b"#!/bin/sh\necho invoked > alias-used\nexit 1\n")
+        stub.chmod(0o755)
+        os.environ["PATH"] = str(aliases) + os.pathsep + os.environ["PATH"]
+        self.check_commit_hook()
+        self.assertFalse((self.root / "alias-used").exists())

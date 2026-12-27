@@ -1,10 +1,15 @@
 #!/bin/sh
 # Git 在工作树根目录运行。只检查本地边界，不连接任何远端。
 set -eu
-for python in .venv/bin/python .venv/Scripts/python.exe python3 python; do
-    if command -v "$python" >/dev/null 2>&1; then
-        exec "$python" -I -B -X utf8 scripts/enterprise_guard.py --staged
-    fi
+for python in .venv/Scripts/python.exe .venv/bin/python python3 python; do
+    path=$(command -v "$python") || continue
+    # Git for Windows 可能先找到启动商店的别名，不能把它当作解释器。
+    case "$path" in
+        */[Ww]indows[Aa]pps/*) continue ;;
+    esac
+    "$path" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1 || continue
+    # 只对解释器探测做回退。隔离检查的退出码必须原样传给 Git。
+    exec "$path" -I -B -X utf8 scripts/enterprise_guard.py --staged
 done
 echo 'Python 3.11+ required for enterprise isolation check.' >&2
 exit 1

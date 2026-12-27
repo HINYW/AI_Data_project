@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shlex
 import shutil
@@ -25,6 +26,24 @@ class HandoffTests(unittest.TestCase):
     def test_platform_paths(self):
         self.assertEqual(check.venv_python(self.root, True), self.root / ".venv/Scripts/python.exe")
         self.assertEqual(check.venv_python(self.root, False), self.root / ".venv/bin/python")
+
+    @unittest.skipUnless(os.name == "nt", "Windows 启动入口")
+    def test_windows_launcher_preserves_failure_and_skips_alias(self):
+        # 用临时 bootstrap 返回非零码，验证不会换个解释器重跑并掩盖失败。
+        aliases = self.root / "WindowsApps"
+        aliases.mkdir()
+        (aliases / "py.exe").touch()
+        marker = self.root / "attempts"
+        (self.root / "scripts/bootstrap.py").write_text(
+            "with open('attempts', 'a') as log: log.write('run')\nraise SystemExit(17)\n",
+            encoding="utf-8")
+        env = os.environ.copy()
+        env["PATH"] = os.pathsep.join([str(aliases), str(Path(sys.executable).parent),
+                                      str(Path(env["SYSTEMROOT"]) / "System32")])
+        proc = subprocess.run([env["COMSPEC"], "/d", "/c", "Start-Windows.cmd", "--no-pause"],
+                              cwd=self.root, env=env, capture_output=True, timeout=30)
+        self.assertEqual(proc.returncode, 17, proc)
+        self.assertEqual(marker.read_text(), "run")
 
     def test_missing_and_invalid_files(self):
         self.assertFalse(check.project_errors(self.root))

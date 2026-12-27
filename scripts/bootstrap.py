@@ -33,7 +33,7 @@ def main():
             if not (ROOT / "tests" / (name + ".py")).is_file():
                 print(f"缺少测试文件 {name}.py，请检查项目是否完整。")
                 return 1
-        run("-m", "unittest", "discover", "-s", "tests")
+        run("-m", "unittest", "discover", "-s", "tests", "-v")
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"初始化或测试未通过，请保留上方输出并参考 docs/环境搭建指南.md。{exc}")
         return 1
