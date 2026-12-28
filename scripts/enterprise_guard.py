@@ -1,6 +1,7 @@
-"""离线检查本机企业知识目录和 Git 隔离。只在 --init 时创建空目录。"""
+"""离线检查本机企业和个人知识目录和 Git 隔离。只在 --init 时创建空目录。"""
 import argparse
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -10,8 +11,24 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = "knowledge/enterprise"
 CATALOG = "knowledge/catalog.toml"
+DECISIONS = "docs/技术决策记录.md"
 FOLDERS = ("sources", "pending", "standards", "word_roots", "metadata",
            "metrics", "glossary", "models", "lineage", "dialects")
+
+
+PERSONAL = "knowledge/personal"
+PERSONAL_FOLDERS = (*FOLDERS, "environment", "cases", "reviews", "index")
+AREAS = {PRIVATE: FOLDERS, PERSONAL: PERSONAL_FOLDERS}
+
+
+CATEGORIES = {
+    "分层", "维度建模", "表命名", "字段命名", "标准词根", "数据类型", "SQL 开发", "SQL 性能",
+    "数据质量", "数据安全", "指标口径", "表元数据", "业务术语", "公共模型与维度", "数据血缘",
+}
+
+
+PUBLIC_ROLES = {"requirement-analyst", "model-designer", "model-developer",
+                "quality-reviewer", "data-validator"}
 
 
 class GuardError(ValueError):
@@ -36,13 +53,43 @@ def inspect_node(path):
     return False
 
 
-def inspect_tree(root):
+def check_path(path, *, boundary=None):
+    """读取前检查每一级，拒绝经目录联接、硬链接或别名取到受控文件。"""
+    path = Path(path)
+    require(".." not in path.parts, "路径无效。")
+    absolute = path.absolute()
+    # 同一次读取中已核实项目根目录时，仅逐层检查其下路径。
+    if boundary is not None:
+        boundary = Path(boundary).absolute()
+        require(absolute.is_relative_to(boundary), "路径越界。")
+    for node in (absolute, *absolute.parents):
+        if node == boundary:
+            break
+        if node == node.parent or (sys.platform == "darwin" and node in (Path("/var"), Path("/tmp"))):
+            break
+        inspect_node(node)
+    resolved = absolute.resolve(strict=True)
+    blocked = {"personal", "enterprise"}
+    parts = [part.casefold() for part in resolved.parts]
+    for first, second in zip(parts, parts[1:]):
+        require(first != "knowledge" or second not in blocked, "不能从受控目录读取公共材料。")
+    return resolved
+
+
+def check_export(path):
+    parts = [part.casefold() for part in Path(path).resolve().parts]
+    require(not any(a == "knowledge" and b in {"personal", "enterprise"}
+                    for a, b in zip(parts, parts[1:])), "禁止向受控目录导出演练。")
+
+
+def inspect_tree(root, area=PRIVATE):
+    folders = AREAS[area]
     require(inspect_node(root / "knowledge"), "缺少知识库根目录。")
-    private = root / PRIVATE
+    private = root / area
     try:
-        require(inspect_node(private), "企业目录被同名文件占用。")
+        require(inspect_node(private), "受控目录被同名文件占用。")
     except FileNotFoundError:
-        return [private, *(private / name for name in FOLDERS)]
+        return [private, *(private / name for name in folders)]
     # 只看元数据。目录内的文件名和内容均不写入输出。
     stack = [private]
     while stack:
@@ -51,7 +98,7 @@ def inspect_tree(root):
             if inspect_node(child):
                 stack.append(child)
     missing = []
-    for name in FOLDERS:
+    for name in folders:
         try:
             require(inspect_node(private / name), "预留子目录被同名文件占用。")
         except FileNotFoundError:
@@ -59,41 +106,87 @@ def inspect_tree(root):
     return missing
 
 
-def public_catalog(raw):
+def public_catalog(raw, decisions):
     """公共目录仅保留 V1 的通用未决问题占位条目。"""
-    entries = tomllib.loads(raw.decode("utf-8"))["entries"]
-    for item in entries:
-        if item.get("scope") == "enterprise":
-            require(item.get("id") == "pending" and item.get("status") == "pending"
-                    and item.get("path") == "business/pending.md"
-                    and item.get("source") == "docs/技术决策记录.md",
-                    "公共知识目录含企业登记，请移出待提交内容。")
-        for key in ("path", "source"):
-            parts = item[key].replace("\\", "/").casefold().split("/")
-            require("enterprise" not in parts, "公共目录引用了受控路径。")
-        require("approval_ref" not in item and "domain" not in item,
-                "公共目录含业务域或审批引用，需人工核对。")
+    try:
+        data = tomllib.loads(raw.decode("utf-8"))
+    except ValueError:
+        raise GuardError("公共知识目录解析失败。") from None
+    require(set(data) == {"entries"} and isinstance(data["entries"], list) and data["entries"],
+            "公共知识目录结构无效。")
+    fields = {"id", "category", "status", "scope", "source", "version", "path", "roles"}
+    refs = set(re.findall(r"^\| (\d{3}) \|", decisions.decode("utf-8"), flags=re.MULTILINE))
+    for item in data["entries"]:
+        require(isinstance(item, dict) and item.keys() == fields
+                and all(isinstance(item[k], str) and item[k].strip() for k in fields - {"roles"})
+                and isinstance(item["roles"], list) and item["roles"]
+                and all(isinstance(r, str) and r in PUBLIC_ROLES for r in item["roles"])
+                and len(item["roles"]) == len(set(item["roles"]))
+                and item["category"] in CATEGORIES,
+                "公共知识目录含缺失或未允许字段。")
+        scope = item["scope"]
+        require((scope, item["status"]) in {
+            ("enterprise", "pending"), ("project", "active"),
+            ("template", "template"), ("example:order_payment", "example")},
+            "公共知识目录范围与状态不匹配。")
+        if scope == "enterprise":
+            require(item["id"] == "pending" and item["path"] == "business/pending.md"
+                    and item["source"] == "docs/技术决策记录.md",
+                    "公共知识目录含企业登记。")
+        require(re.fullmatch(r"[a-z][a-z0-9_]*", item["id"]) and
+                re.fullmatch(r"\d+(?:\.\d+)*", item["version"]), "公共知识目录标识或版本异常。")
+        require(re.fullmatch(r"(?:business|standards|templates|dialects|word_roots|metadata|metrics|glossary|models|lineage)/[a-z0-9_]+\.(?:md|json)", item["path"])
+                and re.fullmatch(r"docs/(?:技术决策记录|开发方案)\.md(?:#\d{3}(?:、\d{3})*)?|examples/order_payment/(?:README\.md|input\.json)|config/dialects/(?:hive|spark)\.toml", item["source"]),
+                "公共知识目录路径无效。")
+        source, _, codes = item["source"].partition("#")
+        if scope == "project" or codes:
+            require(source == DECISIONS and codes and set(codes.split("、")) <= refs,
+                    "公共知识目录缺少项目决策依据。")
+    return data["entries"]
+
+
+def read_public_catalog(root):
+    catalog = check_path(root / CATALOG, boundary=root)
+    decisions = check_path(root / DECISIONS, boundary=root)
+    return public_catalog(catalog.read_bytes(), decisions.read_bytes())
+
+
+def copy_public(root, destination, *groups):
+    """按清单选文件，逐级检查，未知目录与临时文件从不参与复制。"""
+    from scripts.check_environment import FILES
+
+    allowed = [p for p in FILES if not groups or any(p == g or p.startswith(g + "/") for g in groups)]
+    require(allowed and all(any(p == g or p.startswith(g + "/") for p in allowed) for g in groups),
+            "未知公开交接分组。")
+    check_export(destination)
+    require(inspect_node(root), "源目录无效。")
+    for name in allowed:
+        relative = Path(name)
+        require(not relative.is_absolute() and ".." not in relative.parts
+                and not any(name.casefold().startswith(a + "/") for a in AREAS),
+                "公开清单路径异常。")
+        for parent in reversed(relative.parents):
+            require(inspect_node(root / parent), "公开文件路径异常。")
+        require(not inspect_node(root / name), "公开文件异常。")
+    if CATALOG in allowed:
+        read_public_catalog(root)
+    parents = set()
+    for name in allowed:
+        target = destination / name
+        if target.parent not in parents:
+            existing = target.parent
+            while not existing.exists():
+                require(existing.parent != existing and not existing.is_symlink(), "公开副本目标无效。")
+                existing = existing.parent
+            check_path(existing)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            parents.add(target.parent)
+        with target.open("xb") as out:
+            out.write((root / name).read_bytes())
 
 
 def copy_public_knowledge(root, destination):
-    """只复制环境清单中列出的通用知识，不遍历企业目录。"""
-    from scripts.check_environment import FILES
-
-    source = root / "knowledge"
-    require(inspect_node(source), "知识根目录无效。")
-    paths = [Path(name).relative_to("knowledge") for name in FILES if name.startswith("knowledge/")]
-    for relative in paths:
-        require(relative.parts[0].casefold() != "enterprise" and ".." not in relative.parts,
-                "公开文件清单含受控目录。")
-        for parent in relative.parents:
-            require(inspect_node(source / parent), "知识路径无效。")
-        require(not inspect_node(source / relative), "知识文件无效。")
-    public_catalog((root / CATALOG).read_bytes())
-    for relative in paths:
-        target = destination / "knowledge" / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("xb") as out:
-            out.write((source / relative).read_bytes())
+    copy_public(root, destination, "knowledge")
 
 
 def git(root, *args, allow=(0,)):
@@ -103,6 +196,23 @@ def git(root, *args, allow=(0,)):
     return proc.stdout
 
 
+def check_rules(root, area):
+    rule = "/" + area
+    require(rule in (root / ".gitignore").read_text(encoding="utf-8").splitlines(),
+            "缺少项目受控目录忽略规则。")
+    probes = (area, area + "/catalog.toml", area + "/sources/example.txt")
+    for probe in probes:
+        output = git(root, "check-ignore", "-v", "--no-index", "--", probe, allow=(0, 1))
+        require(output.startswith(b".gitignore:") and output.rstrip().endswith(
+                f":{rule}\t{probe}".encode()),
+                "项目忽略规则未生效，可能被其他规则覆盖。")
+    attrs = git(root, "check-attr", "-z", "export-ignore", "--", *probes)
+    require(attrs.split(b"\0")[2::3] == [b"set"] * len(probes), "归档排除未生效。")
+    lines = (root / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    require(all(pattern + " export-ignore" in lines for pattern in (area, area + "/**")),
+            "缺少项目归档排除规则。")
+
+
 def check_git(root, staged=False):
     require((root / ".git").exists() and not git(root, "rev-parse", "--show-prefix").strip(),
             "当前副本缺少项目 Git 信息，不能确认隔离。请使用完整的 Git 副本。")
@@ -110,33 +220,28 @@ def check_git(root, staged=False):
                   git(root, "ls-tree", "-rz", "--name-only", "HEAD")
                   if git(root, "rev-parse", "--verify", "--quiet", "HEAD", allow=(0, 1)) else b""):
         for path in paths.lower().split(b"\0"):
-            require(path != PRIVATE.encode() and not path.startswith(PRIVATE.encode() + b"/"),
-                    "索引或当前提交含企业目录。请停止提交、推送与打包，按指南人工处理。")
-    rule = "/" + PRIVATE
-    require(rule in (root / ".gitignore").read_text(encoding="utf-8").splitlines(),
-            "缺少项目企业目录忽略规则。")
-    for probe in (PRIVATE, PRIVATE + "/catalog.toml", PRIVATE + "/sources/example.txt"):
-        output = git(root, "check-ignore", "-v", "--no-index", "--", probe, allow=(0, 1))
-        require(output.startswith(b".gitignore:") and output.rstrip().endswith(
-                f":{rule}\t{probe}".encode()),
-                "项目忽略规则未生效，可能被其他规则覆盖。")
+            for area in AREAS:
+                require(path != area.encode() and not path.startswith(area.encode() + b"/"),
+                        "索引或当前提交含受控目录。请停止提交、推送与打包，按指南人工处理。")
+    for area in AREAS:
+        check_rules(root, area)
     if staged:
-        require(git(root, "show", ":.gitignore").splitlines()
-                == (root / ".gitignore").read_bytes().splitlines(),
-                "暂存的 .gitignore 与当前已检查的规则不同。")
-        public_catalog(git(root, "show", ":" + CATALOG))
+        for name in (".gitignore", ".gitattributes"):
+            require(git(root, "show", ":" + name).splitlines() == (root / name).read_bytes().splitlines(),
+                    "暂存隔离规则与当前已检查的规则不同。")
+        public_catalog(git(root, "show", ":" + CATALOG), git(root, "show", ":" + DECISIONS))
 
 
 def check(root, *, init=False, staged=False):
-    missing = inspect_tree(root)
-    for file in (root / CATALOG, root / ".gitignore"):
+    missing = [path for area in AREAS for path in inspect_tree(root, area)]
+    for file in (root / CATALOG, root / ".gitignore", root / ".gitattributes"):
         require(not inspect_node(file), "项目配置必须是普通文件。")
-    public_catalog((root / CATALOG).read_bytes())
+    read_public_catalog(root)
     check_git(root, staged)
     if init:
         for path in missing:
             path.mkdir(mode=0o700)
-        missing = inspect_tree(root)
+        missing = [path for area in AREAS for path in inspect_tree(root, area)]
     if not staged:
         require(not missing, "本机目录不完整，请在可信 Git 副本中运行 --init。")
 
@@ -155,7 +260,7 @@ def main():
         print("[阻断] 无法核实隔离，请检查本机 Git、路径、权限和目录格式。", file=sys.stderr)
     else:
         print("[通过] 本机 Git 隔离及暂存配置检查完成。" if args.staged else
-              f"[通过] 本机 Git 隔离检查完成，{len(FOLDERS)} 个企业子目录就绪。")
+              f"[通过] 本机 Git 隔离检查完成，{len(FOLDERS)} 个企业、{len(PERSONAL_FOLDERS)} 个个人子目录就绪。")
         return 0
     return 1
 

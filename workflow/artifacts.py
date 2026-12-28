@@ -3,7 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from scripts.check_knowledge import read_catalog, select
+from scripts.check_knowledge import read_catalog, select, resolve_dialect
+from scripts.enterprise_guard import check_path, inspect_node
 from .state import atomic, ensure
 
 
@@ -11,20 +12,42 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def capture(folder):
+def capture(folder, allowed=None):
     ensure(folder.is_dir() and not folder.is_symlink(), f"目录缺失或为链接 {folder.name}")
+    check_path(folder)
     result = {}
-    for path in sorted(folder.rglob("*")):
-        ensure(not path.is_symlink(), f"不接受链接 {path.name}")
-        if path.is_dir() or path.name in {".DS_Store", "Thumbs.db", "Desktop.ini"}:
-            continue
-        ensure(path.is_file(), "交付目录只能包含普通文件")
-        result[path.relative_to(folder).as_posix()] = path.read_bytes()
+    pending = [folder]
+    while pending:
+        for path in sorted(pending.pop().iterdir()):
+            directory = inspect_node(path)
+            if allowed is not None:
+                ensure(path.name in allowed and not directory, "演练目录含清单外文件或目录")
+            if directory:
+                pending.append(path)
+            elif path.name not in {".DS_Store", "Thumbs.db", "Desktop.ini"}:
+                result[path.relative_to(folder).as_posix()] = path.read_bytes()
     return result
 
 
 def manifest(files):
     return {name: digest(data) for name, data in files.items()}
+
+
+# 1679e43 到第二阶段的两处配置迁移。只兼容已保存方言的旧快照，逐字核对其他内容。
+def same_rules(previous, files):
+    current = manifest(files)
+    if current == previous:
+        return True
+    migrations = {
+        "config/project.toml": (b'default_dialect = "hive"', b'default_dialect = "spark"'),
+        "config/dialects/hive.toml": (
+            'engine_version = "3.1.2"  # 离线兼容目标，未连接集群验证'.encode(),
+            'engine_version = ""  # 实际集群版本待确认'.encode()),
+    }
+    for name, (after, before) in migrations.items():
+        if name in files and current[name] != previous.get(name):
+            current[name] = digest(files[name].replace(after, before, 1))
+    return current == previous
 
 
 def save(folder, files):
@@ -41,7 +64,14 @@ def save(folder, files):
 
 def rules(root, state, stages):
     entries, _ = read_catalog(root)
+    resolve_dialect(root, state["dialect"], state["demo"])
+    personal = None
+    if state.get("personal"):
+        from scripts.personal_knowledge import load
+        ensure(not state["demo"] and state["domain"].strip(), "个人知识需要明确正式业务域")
+        personal = load(root)
     result = {}
+    shared = {}
     for spec in stages:
         role = spec["role"]
         chosen = select(entries, role, state["demo"], state["dialect"], state["domain"])
@@ -51,12 +81,21 @@ def rules(root, state, stages):
             paths.append("config/quality_rules.toml")
             paths.extend("validators/" + name + ".py" for name in (
                 "artifact_checker", "sql_checker", "layer_checker", "naming_checker", "security_checker"))
-        material = {name: (root / name).read_bytes() for name in paths}
+        for name in paths:
+            if name not in shared:
+                shared[name] = check_path(root / name, boundary=root).read_bytes()
+        material = {name: shared[name] for name in paths}
+        if personal is not None:
+            from scripts.personal_knowledge import binding
+            summary, missing = binding(personal, state, role)
+            material["personal.sha256"] = summary.encode()
+            if missing:
+                material["personal.required_missing"] = b"1"
         for e in chosen:
+            ensure(e["scope"] == "project" or (state["demo"] and e["scope"] == "example:order_payment"),
+                   "快照禁止收录受控知识正文")
             material[f"knowledge/{e['id']}@{e['version']}"] = (root / "knowledge" / e["path"]).read_bytes()
             material[f"catalog/{e['id']}"] = json.dumps(e, sort_keys=True).encode()
-            if e["scope"] == "enterprise" and e["category"] == "标准词根":
-                material[f"enterprise-word-roots/{e['id']}"] = e["version"].encode()
         result[spec["id"]] = material
     return result
 

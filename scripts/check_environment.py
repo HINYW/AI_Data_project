@@ -8,7 +8,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    "Start-Windows.cmd", "scripts/bootstrap.py",
+    "Start-Windows.cmd", "scripts/bootstrap.py", ".codex/hooks.json",
+    *(f"tests/test_{name}.py" for name in (
+        "framework", "handoff", "knowledge", "roles", "validators", "workflow", "phase2_review")),
+    "scripts/personal_knowledge.py", "tests/test_personal.py",
+    "docs/V1.2个人知识管理指南.md", "docs/V1.2个人标准与广告分类草案.md",
+    "knowledge/templates/personal.md", "knowledge/templates/environment.toml",
+    "knowledge/templates/fictional.json",
     "scripts/enterprise_guard.py", "tests/test_enterprise_guard.py",
     ".githooks/pre-commit", "docs/V1.2企业知识库隔离指南.md",
     "README.md", "AGENTS.md", "pyproject.toml", ".env.example",
@@ -88,12 +94,19 @@ def venv_python(root, windows):
 
 
 def project_errors(root):
+    if __package__:
+        from .enterprise_guard import check_path, read_public_catalog, CATALOG
+    else:
+        from enterprise_guard import check_path, read_public_catalog, CATALOG
     errors = []
     for name in FILES:
         try:
-            if not (root / name).read_text(encoding="utf-8").strip():
+            path = check_path(root / name, boundary=root)
+            if name == CATALOG:
+                read_public_catalog(root)
+            if not path.read_text(encoding="utf-8").strip():
                 errors.append(f"空文件 {name}")
-        except (OSError, UnicodeError):
+        except (OSError, ValueError):
             errors.append(f"缺失、不可读或非 UTF-8 文件 {name}")
     return errors
 

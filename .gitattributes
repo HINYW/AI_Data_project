@@ -9,3 +9,5 @@
 *.bundle binary
 knowledge/enterprise export-ignore
 knowledge/enterprise/** export-ignore
+knowledge/personal export-ignore
+knowledge/personal/** export-ignore

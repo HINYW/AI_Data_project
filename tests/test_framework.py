@@ -1,5 +1,4 @@
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -7,6 +6,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts.enterprise_guard import copy_public
 from scripts import check_framework as framework
 
 
@@ -15,8 +15,7 @@ class FrameworkTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "离线 验收"
-        for directory in ("config", "templates", "examples/order_payment"):
-            shutil.copytree(framework.ROOT / directory, self.root / directory)
+        copy_public(framework.ROOT, self.root, "config", "templates", "examples/order_payment")
         self.sample = self.root / framework.EXAMPLE
         self.data = json.loads((self.sample / "input.json").read_text(encoding="utf-8"))
 
@@ -29,7 +28,10 @@ class FrameworkTests(unittest.TestCase):
     def test_approved_defaults(self):
         config = self.root / "config"
         project = tomllib.loads((config / "project.toml").read_text(encoding="utf-8"))
-        self.assertEqual(project["default_dialect"], "spark")
+        self.assertEqual(project["default_dialect"], "hive")
+        hive = tomllib.loads((config / "dialects/hive.toml").read_text(encoding="utf-8"))
+        self.assertEqual(hive["engine_version"], "3.1.2")
+        self.assertEqual(tomllib.loads((config / "dialects/spark.toml").read_text(encoding="utf-8"))["name"], "spark")
         self.assertEqual(project["layers"], ["ods", "dim", "dwd", "dws", "ads"])
         self.assertEqual(project["partition_column"], "dt")
         self.assertEqual(project["partition_format"], "yyyy-MM-dd")

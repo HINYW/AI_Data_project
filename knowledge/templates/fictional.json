@@ -1,0 +1,18 @@
+{
+  "id": "ad_example",
+  "version": 1,
+  "topic": "ad_process",
+  "category": "广告业务过程与总线矩阵",
+  "source_kind": "fictional",
+  "source": "虚构广告流程练习 v1",
+  "section": "候选问题",
+  "domain": "ads",
+  "roles": ["requirement-analyst", "model-designer"],
+  "dialect": "hive",
+  "expires": "2027-12-31",
+  "exceptions": "不适用于真实业务。",
+  "examples": "按过程列事件。反例是把所有状态都算作支付成功。",
+  "checks": "核实事件键、业务日期和迟到记录。",
+  "impact": "仅用于练习提取，不能生效。",
+  "candidates": ["曝光和点击是否各有独立事件键？", "跨日转化如何确定业务日期？"]
+}

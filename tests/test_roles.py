@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+
+from scripts.enterprise_guard import copy_public
 from scripts import check_roles as roles
 
 
@@ -12,8 +14,7 @@ class RoleTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "角色 演练"
-        for folder in (".codex/agents", ".agents/skills", "templates", "config"):
-            shutil.copytree(roles.ROOT / folder, self.root / folder)
+        copy_public(roles.ROOT, self.root, ".codex/agents", ".agents/skills", "templates", "config")
         self.stages = roles.catalog(self.root)
         self.ids = [s["id"] for s in self.stages]
 

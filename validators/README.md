@@ -12,7 +12,7 @@
 .venv/bin/python -m validators examples/sql_checks/checks.sql --schema examples/sql_checks/schema.sql --demo
 ```
 
-预期三次均为 `blocked=false`、`executed=false`。把第二条的日期换成 2026-01-16 可复现 SEC001。退出码 0 表示没有静态阻断，1 表示存在阻断，2 表示预检未完成。默认使用 spark 和只读验证阶段。正式预检去掉 --demo，改用 --domain 指定已登记业务域。预检只比较本次传入的脚本与设计，多个 ETL 文件共同覆盖设计时以工作流整批检查为准。
+预期三次均为 `blocked=false`、`executed=false`。把第二条的日期换成 2026-01-16 可复现 SEC001。退出码 0 表示没有静态阻断，1 表示存在阻断，2 表示预检未完成。正式预检默认 Hive 3.1.2 和只读验证阶段，--demo 仍默认 Spark，显式 --dialect 优先。正式预检去掉 --demo，改用 --domain 指定已登记业务域。预检只比较本次传入的脚本与设计，多个 ETL 文件共同覆盖设计时以工作流整批检查为准。
 
 ## 如何阅读检查结果
 

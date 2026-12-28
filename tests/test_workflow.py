@@ -1,5 +1,4 @@
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -7,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.enterprise_guard import copy_public_knowledge
+from scripts.enterprise_guard import copy_public
 from workflow import state as store
 from workflow.engine import ROOT, Workflow, WorkflowError
 
@@ -21,10 +20,8 @@ class WorkflowTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "数仓 测试"
-        copy_public_knowledge(ROOT, self.root)
-        for path in ("workflow", "validators", "config", "templates", "scripts", "docs",
-                     ".codex/agents", ".agents/skills", "examples/order_payment"):
-            shutil.copytree(ROOT / path, self.root / path, ignore=shutil.ignore_patterns("__pycache__"))
+        copy_public(ROOT, self.root, "knowledge", "workflow", "validators", "config", "templates",
+                    "scripts", "docs", ".codex/agents", ".agents/skills", "examples/order_payment")
         self.flow = Workflow(self.root)
         self.source = self.root / "examples/order_payment/README.md"
         self.folder = self.root / "requirements" / ID
@@ -254,6 +251,23 @@ class WorkflowTests(unittest.TestCase):
         (self.folder / "history/blobs" / key).unlink()
         with self.assertRaisesRegex(WorkflowError, "快照"):
             self.execute("archive")
+
+    def test_old_spark_snapshot_survives_only_default_migration(self):
+        project = self.root / "config/project.toml"
+        current = project.read_bytes()
+        previous = current.replace(b'default_dialect = "hive"', b'default_dialect = "spark"')
+        self.assertNotEqual(current, previous)
+        project.write_bytes(previous)
+        name = "REQ-LEGACY"
+        self.assertEqual(self.flow.create(name, "模拟旧需求", self.source, "2026-01-15")["dialect"], "spark")
+        started = self.flow.execute(name, "start", actor="fixture")
+        project.write_bytes(current)
+        self.assertEqual(self.flow.execute(name), started)
+        self.assertEqual(self.flow.create("REQ-HIVE", "模拟", self.source, "2026-01-15")["dialect"], "hive")
+        self.assertEqual(self.flow.create("REQ-SPARK", "模拟", self.source, "2026-01-15",
+                                          dialect="spark")["dialect"], "spark")
+        project.write_bytes(current.replace(b'partition_column = "dt"', b'partition_column = "day"'))
+        self.assertEqual(self.flow.execute(name)["status"], "INVALIDATED")
 
     def test_formal_does_not_use_demo_roots(self):
         name = "REQ-007"

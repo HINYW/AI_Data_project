@@ -1,11 +1,10 @@
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.enterprise_guard import copy_public
 from scripts import check_knowledge as kb
-from scripts.enterprise_guard import copy_public_knowledge
 from scripts.check_framework import calculate
 
 
@@ -14,9 +13,7 @@ class KnowledgeTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "知识库 演练"
-        copy_public_knowledge(kb.ROOT, self.root)
-        for folder in ("config", "examples/order_payment", "docs"):
-            shutil.copytree(kb.ROOT / folder, self.root / folder)
+        copy_public(kb.ROOT, self.root, "knowledge", "config", "examples/order_payment", "docs")
         self.items, self.roles = kb.read_catalog(self.root)
         self.catalog = self.root / "knowledge/catalog.toml"
 
@@ -63,10 +60,17 @@ version = "1"
 path = "enterprise/rule.md"
 roles = ["data-validator"]
 ''')
-        entries, _ = kb.read_catalog(self.root)
+        # 公共入口必须拒绝实际企业登记。独立内存条目仍验证原域、角色和引擎过滤。
+        with self.assertRaisesRegex(ValueError, "公共知识目录"):
+            kb.read_catalog(self.root)
+        entries = [*self.items, dict(id="test", scope="enterprise", status="active",
+                                     domain="trade", dialect="spark", roles=["data-validator"])]
         def contains(**kwargs):
             return any(e["id"] == "test" for e in kb.select(entries, **kwargs))
-        self.assertTrue(contains(domain="trade", role="data-validator"))
+        self.assertTrue(contains(domain="trade", role="data-validator", dialect="spark"))
+        self.assertFalse(contains(domain="trade", role="data-validator"))
+        self.assertFalse(contains(domain="billing", dialect="spark"))
+        self.assertFalse(contains(domain="trade", role="model-designer", dialect="spark"))
         self.assertFalse(contains(domain="billing"))
         self.assertFalse(contains(domain="trade", dialect="hive"))
         self.assertFalse(contains(domain="trade", role="model-designer"))

@@ -1,6 +1,7 @@
 """隔离演练。python -m scripts.run_e2e_demo [--dialect hive] [--export 新目录]"""
 import argparse
 import json
+import re
 import sqlglot
 import shutil
 import sys
@@ -11,11 +12,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.check_framework import calculate
-from scripts.enterprise_guard import copy_public_knowledge
+from scripts.enterprise_guard import copy_public, check_export, check_path, inspect_node
 from scripts.check_knowledge import check_example, read_catalog
 from scripts.order_queries import APPROVED, evaluate
 from scripts.order_replay import diagnostics, materialize
-from workflow import state as store
+from workflow import artifacts, state as store
 from workflow.engine import ROOT, Workflow, WorkflowError
 
 ID = "DEMO-E2E-001"
@@ -24,6 +25,17 @@ DAY = "2026-01-15"
 ANALYSIS, DESIGN, DEV, REVIEW, VALID = (
     "requirement_analysis", "model_design", "model_development", "quality_review", "data_validation")
 ROLES = {ANALYSIS: "分析", DESIGN: "设计", DEV: "开发", REVIEW: "质检", VALID: "验证"}
+
+
+# 固定演练协议。配置文件或本机目录不能扩展可导出范围。
+DEMO_FILES = {
+    "input": {"input.json", "README.md", "expected.json"},
+    ANALYSIS: {"requirements.md", "metrics.json", "dependencies.json", "mapping.md", "questions.md"},
+    DESIGN: {"design.md", "schema.sql", "dictionary.json", "lineage.json", "reuse.md"},
+    DEV: {"implementation.md", "schedule.md", "init.sql", "dwd.sql", "dws.sql", "ads.sql"},
+    REVIEW: {"review.md", "issues.json"},
+    VALID: {"validation.md", "checks.sql", "assertions.json", "results.json", "rows.json", "differences.json"},
+}
 
 
 def require(condition, reason):
@@ -41,16 +53,15 @@ def read(path):
 
 
 def isolate(root):
-    copy_public_knowledge(ROOT, root)
-    for name in ("config", "templates", "docs", "validators",
-                 ".codex/agents", ".agents/skills", "examples/order_payment"):
-        shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+    copy_public(ROOT, root, "knowledge", "config", "templates", "docs", "validators",
+                ".codex/agents", ".agents/skills", "examples/order_payment")
 
 
 class Replay:
     def __init__(self, root, dialect):
         self.root, self.dialect = root, dialect
-        self.flow = Workflow(root)
+        self.events = {}
+        self.flow = Workflow(root, demo_files=DEMO_FILES, demo_events=self.events)
         self.folder = self.flow.folder(ID)
         self.sample = root / "examples/order_payment"
         self.sql = self.sample / "e2e"
@@ -142,7 +153,7 @@ class Replay:
               "按 dwd.sql → dws.sql → ads.sql 覆盖同日分区。迟到或失败从最早受影响层重跑。")
         if faulty:
             paused = self.step("pause", note="模拟中断")
-            self.flow = Workflow(self.root)
+            self.flow = Workflow(self.root, demo_files=DEMO_FILES, demo_events=self.events)
             self.state = self.flow.execute(ID)
             require(self.state == paused, "暂停状态没有完整恢复")
             self.step("resume")
@@ -227,6 +238,12 @@ class Replay:
             self.decide()
         return rows
 
+    def verified_history(self):
+        history = self.flow.execute(ID, "history")
+        require([artifacts.digest(store.encode(event)) for event in history] == self.events[ID],
+                "演练历史与写入时的事件不匹配")
+        return history
+
     def run(self):
         self.state = self.flow.create(ID, "虚构订单五阶段演练", self.sample / "input.json",
                                       DAY, demo=True, dialect=self.dialect)
@@ -247,7 +264,7 @@ class Replay:
         self.step("archive")
         require(self.state["status"] == "ARCHIVED" and self.flow.execute(SIDE) == other,
                 "归档失败或影响另一个需求")
-        history = self.flow.execute(ID, "history")
+        history = self.verified_history()
         decisions = [e["details"]["decision"] for e in history if e["action"] == "approve"]
         require(all(d["demo"] for d in decisions) and len(self.state["archive"]["versions"]) == 5,
                 "审批必须为五阶段模拟决定")
@@ -291,9 +308,87 @@ def report(summary, target):
     return "\n".join(lines) + "\n"
 
 
+def export_run(demo, destination):
+    """预检全部轮次，从核实的快照重建，不把当前工作文件作为发布来源。"""
+    history = demo.verified_history()
+    require(history[-1]["state"] == demo.state and demo.state["demo"]
+            and demo.state["status"] == "ARCHIVED", "演练归档历史不匹配")
+    rules = artifacts.rules(demo.root, demo.state, demo.flow.specs.values())
+    expected = {stage: artifacts.manifest(group) for stage, group in rules.items()}
+    output = {"state.json": store.encode(demo.state)}
+    deliveries = {}
+    blobs = set()
+
+    def collect(directory, group, allowed):
+        require(group.keys() <= allowed, "归档含清单外记录")
+        for name, key in group.items():
+            path = f"{directory}/{name}"
+            require(deliveries.setdefault(path, key) == key, "同轮交付摘要不一致")
+            blobs.add(key)
+
+    for revision, event in enumerate(history, 1):
+        state = event["state"]
+        require(state["id"] == ID and state["demo"] and state["revision"] == revision, "演练事件不匹配")
+        output[f"history/{revision:08d}.json"] = store.encode(event)
+        collect("00_input", state["initial_input"], DEMO_FILES["input"])
+        for stage, item in state["stages"].items():
+            if not item.get("directory"):
+                continue
+            directory = item["directory"]
+            require(re.fullmatch(r"v[0-9]{4}-[0-9a-f]{12}", item["run"])
+                    and directory == demo.flow.specs[stage]["directory"] + "/" + item["run"],
+                    "演练版本目录无效")
+            require(item["rules"] == expected[stage], "演练规则快照不符")
+            blobs.update(item["rules"].values())
+            require(item["inputs"].keys() == DEMO_FILES["input"], "演练输入清单不完整")
+            collect("00_input", item["inputs"], DEMO_FILES["input"])
+            if item.get("approval") or item["status"] in {"PENDING_APPROVAL", "REJECTED"}:
+                require(item["files"].keys() == DEMO_FILES[stage], "演练交付清单不完整")
+            for group in ("files", "partial"):
+                collect(directory, item.get(group, {}), DEMO_FILES[stage])
+        if "invalid_result" in event["details"]:
+            evidence = event["details"]["invalid_result"]
+            require(evidence.keys() == DEMO_FILES[VALID], "失败轮次证据不完整")
+            collect(state["stages"][VALID]["directory"], evidence, DEMO_FILES[VALID])
+
+    for key in blobs:
+        require(re.fullmatch("[0-9a-f]{64}", key), "演练快照摘要格式错误")
+        name = "history/blobs/" + key
+        data = check_path(demo.folder / name, boundary=demo.folder).read_bytes()
+        require(artifacts.digest(data) == key, "演练快照损坏")
+        output[name] = data
+    for name, key in deliveries.items():
+        frozen = output["history/blobs/" + key]
+        require(check_path(demo.folder / name, boundary=demo.folder).read_bytes() == frozen,
+                "工作文件与演练快照不一致")
+        output[name] = frozen
+    demo.export_manifest = {f"{ID}/{name}": key for name, key in artifacts.manifest(output).items()}
+    for name, data in output.items():
+        store.atomic(destination / name, data)
+
+
+def verify_bundle(bundle, expected):
+    """发布前独立核对暂存目录，清单外文件不读取正文。"""
+    check_path(bundle)
+    parents = {p.as_posix() for name in expected for p in Path(name).parents}
+    pending = [bundle]
+    remaining = dict(expected)
+    while pending:
+        for path in pending.pop().iterdir():
+            name = path.relative_to(bundle).as_posix()
+            if inspect_node(path):
+                require(name in parents, "导出存在清单外目录")
+                pending.append(path)
+            else:
+                require(name in remaining and artifacts.digest(path.read_bytes()) == remaining.pop(name),
+                        "导出文件清单或内容不匹配")
+    require(not remaining, "导出交付不完整")
+
+
 def run(dialect="spark", export=None):
     if export is not None:
         target = Path(export)
+        check_export(target)
         if target.resolve().is_relative_to((ROOT / "requirements").resolve()):
             raise ValueError("演练导出不得进入正式需求目录")
         if target.exists():
@@ -304,10 +399,20 @@ def run(dialect="spark", export=None):
         demo = Replay(root, dialect)
         summary = demo.run()
         if export is not None:
-            target.mkdir(parents=True, exist_ok=False)
-            shutil.copytree(demo.folder, target / ID)
-            write(target, "summary.json", summary)
-            write(target, "README.md", report(summary, target))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            check_path(target.parent)
+            with tempfile.TemporaryDirectory(dir=target.parent, prefix=".dw-") as staging:
+                bundle = Path(staging) / "bundle"
+                export_run(demo, bundle / ID)
+                extra = {"summary.json": store.encode(summary),
+                         "README.md": report(summary, bundle).encode("utf-8")}
+                for name, data in extra.items():
+                    store.atomic(bundle / name, data)
+                expected = demo.export_manifest | artifacts.manifest(extra)
+                verify_bundle(bundle, expected)
+                if target.exists():
+                    raise FileExistsError("演练导出目录已存在")
+                bundle.rename(target)
         return summary
 
 

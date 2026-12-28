@@ -20,8 +20,9 @@ def read_skill(root, name):
         raise ValueError(f"技能声明不完整或名称不匹配 {name}")
 
 
-def catalog(root):
-    load_templates(root)
+def catalog(root, *, check_profiles=False):
+    # 工作流还未读取本次需求。实际方言由建档、预检和重载规则时分别核验。
+    load_templates(root, check_profiles=check_profiles)
     workflow = tomllib.loads((root / "config/workflow.toml").read_text(encoding="utf-8"))
     main = workflow["orchestrator_skill"]
     if main != "workflow-management":
@@ -77,7 +78,7 @@ def main():
     parser.add_argument("--demo", action="store_true", help="显示模拟交接，不读取真实审批")
     args = parser.parse_args()
     try:
-        stages = catalog(ROOT)
+        stages = catalog(ROOT, check_profiles=True)
         for stage in stages:
             print(f"{stage['directory']}  {stage['role']} → {stage['skill']}")
         print("[通过] 五个角色与六项技能的文件引用匹配。尚未调用模型。")

@@ -6,6 +6,11 @@ import tomllib
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.enterprise_guard import check_export, check_path
+
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = Path("examples/order_payment")
 STAGES = (
@@ -17,9 +22,23 @@ STAGES = (
 )
 
 
-def load_templates(root):
+HIVE_TARGET = "3.1.2"
+
+
+def check_profile(root, dialect):
+    if dialect not in ("spark", "hive"):
+        raise ValueError("未知目标方言")
+    path = check_path(root / f"config/dialects/{dialect}.toml", boundary=root)
+    profile = tomllib.loads(path.read_text(encoding="utf-8"))
+    if dialect == "hive" and (profile.get("name") != "hive" or profile.get("engine_version") != HIVE_TARGET):
+        raise ValueError(f"Hive 离线目标必须为 {HIVE_TARGET}，请核对版本和审核依据")
+    if profile.get("name") != dialect or not profile.get("storage_format"):
+        raise ValueError(f"方言配置不一致 {dialect}")
+
+
+def load_templates(root, *, check_profiles=True):
     def config(name):
-        return tomllib.loads((root / "config" / (name + ".toml")).read_text(encoding="utf-8"))
+        return tomllib.loads(check_path(root / "config" / (name + ".toml"), boundary=root).read_text(encoding="utf-8"))
 
     project = config("project")
     security = project["security"]
@@ -32,10 +51,9 @@ def load_templates(root):
         raise ValueError("分层清单与已批准的方案不符")
     if not project["partition_column"] or not project["partition_format"]:
         raise ValueError("分区字段或格式为空")
-    for dialect in ("spark", "hive"):
-        profile = config("dialects/" + dialect)
-        if profile["name"] != dialect or not profile["storage_format"]:
-            raise ValueError(f"方言配置不一致 {dialect}")
+    if check_profiles:
+        for dialect in ("spark", "hive"):
+            check_profile(root, dialect)
     rules = config("quality_rules")
     mandatory = {"SQL001", "NAM001", "NAM002", "MOD001", "DEV001", "SEC001"}
     if (rules["mode"] != "offline_static" or project["require_registered_word_roots"] is not True
@@ -71,7 +89,7 @@ def load_templates(root):
         if path in sources:
             raise ValueError(f"多个阶段重复使用同一模板 {path.name}")
         sources.add(path)
-        content = path.read_text(encoding="utf-8")
+        content = check_path(base / stage["template"]).read_text(encoding="utf-8")
         if "{{requirement_id}}" not in content or "{{version}}" not in content:
             raise ValueError(f"模板缺少需求编号或版本 {path.name}")
         templates[Path(stage["directory"]) / path.name] = content
@@ -128,14 +146,15 @@ def calculate(data):
 def check(root, export=None):
     drafts = load_templates(root)
     sample = root / EXAMPLE
-    readme = (sample / "README.md").read_text(encoding="utf-8")
-    source = (sample / "input.json").read_text(encoding="utf-8")
-    expected = json.loads((sample / "expected.json").read_text(encoding="utf-8"))
+    readme = check_path(sample / "README.md").read_text(encoding="utf-8")
+    source = check_path(sample / "input.json").read_text(encoding="utf-8")
+    expected = json.loads(check_path(sample / "expected.json").read_text(encoding="utf-8"))
     actual = calculate(json.loads(source))
     if actual != expected:
         raise ValueError(f"订单样例与预期不符，实际为 {actual}")
     if export is not None:
         # 任何既有目录都保留，样例不生成真实需求状态或审批记录。
+        check_export(export)
         export.mkdir(parents=True, exist_ok=False)
         drafts[Path("00_input/input.json")] = source
         drafts[Path("00_input/README.md")] = readme

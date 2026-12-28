@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import run_agent_demo as demo
+from scripts.check_environment import FILES
+from scripts.enterprise_guard import check_path
 from validators.artifact_checker import preview
 
 
@@ -45,12 +47,25 @@ class AgentDemoTests(unittest.TestCase):
         ddl = (demo.EXAMPLE / "02_design/schema.sql").read_bytes()
         for folder, stage in (("03_development", "model_development"),
                               ("05_validation", "data_validation")):
-            files = {p.name: p.read_bytes() for p in (demo.EXAMPLE / folder).glob("*.sql")}
+            names = [Path(p).name for p in FILES if p.startswith(f"examples/agent_order/{folder}/")
+                     and p.endswith(".sql")]
+            self.assertTrue(names)
+            files = {name: check_path(demo.EXAMPLE / folder / name).read_bytes() for name in names}
             result = preview(demo.ROOT, files, stage, True, "", "2026-01-15", "spark", ddl)
             self.assertEqual(result["checked"], sorted(files))
             self.assertFalse(result["executed"])
             self.assertEqual(result["issues"], [])
             self.assertEqual(result["partition_metadata_missing"], ["ods_order_info", "ods_payment_info"])
+
+    def test_unlisted_sql_is_never_read(self):
+        from scripts.enterprise_guard import copy_public
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            copy_public(demo.ROOT, target, "examples/agent_order")
+            with patch.object(demo, "EXAMPLE", target / "examples/agent_order"):
+                for folder in ("03_development", "05_validation"):
+                    (demo.EXAMPLE / folder / "scratch_local.sql").write_bytes(b"\xff")
+                self.test_sql_static()
 
     def test_export_no_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:

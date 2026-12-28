@@ -9,16 +9,24 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="AI 数仓离线工作流，不连接数据库")
     sub = parser.add_subparsers(dest="action", required=True)
     for action in ("create", "status", "start", "submit", "approve", "reject", "pause",
-                   "resume", "fail", "rework", "archive", "history"):
+                   "resume", "fail", "rework", "rebind", "archive", "history"):
         cmd = sub.add_parser(action)
         cmd.add_argument("name", metavar="ID")
+        if action in ("create", "rebind"):
+            cmd.add_argument("--require-topic", action="append", metavar="ROLE:TOPIC")
         if action == "create":
             cmd.add_argument("--title", required=True)
             cmd.add_argument("--source", required=True)
             cmd.add_argument("--partition", required=True)
-            cmd.add_argument("--dialect", choices=("spark", "hive"), default="spark")
+            cmd.add_argument("--dialect", choices=("spark", "hive"))
+            cmd.add_argument("--personal", action="store_true")
             cmd.add_argument("--domain", default="")
             cmd.add_argument("--demo", action="store_true")
+        elif action == "rebind":
+            cmd.add_argument("--revision", type=int, required=True)
+            cmd.add_argument("--actor", required=True)
+            cmd.add_argument("--reference", required=True)
+            cmd.add_argument("--no-dependencies", action="store_true")
         elif action not in ("status", "history"):
             cmd.add_argument("--revision", type=int, help="预期需求修订号")
             cmd.add_argument("--stage", required=action in ("approve", "reject"), default="")

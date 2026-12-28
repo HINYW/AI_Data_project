@@ -1,0 +1,17 @@
+# 仅供虚构环境登记，禁止填写主机、端口、凭据和真实连接参数。
+id = "lab_profile"
+version = 1
+topic = "offline_compatibility"
+category = "环境兼容"
+source_kind = "fictional"
+source = "虚构实验环境说明 v1"
+section = "兼容目标与验证状态"
+domain = "ads"
+roles = ["model-developer", "quality-reviewer", "data-validator"]
+dialect = "hive"
+expires = "2027-12-31"
+content = "组件 Hive，目标 3.1.2，运行时与时区待核实，执行引擎待核实，状态为未实测。"
+exceptions = "不同环境分开登记。"
+examples = "可记录目标版本。不能把目标版本记为实测通过。"
+checks = "记录信息来源、组件版本、依赖、限制和测试证据编号。"
+impact = "只供兼容性评估，不能授权执行。"

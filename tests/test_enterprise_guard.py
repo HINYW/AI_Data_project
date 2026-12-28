@@ -19,7 +19,7 @@ class GuardFixture(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "交接 目录"
-        guard.copy_public_knowledge(guard.ROOT, self.root)
+        guard.copy_public(guard.ROOT, self.root, "knowledge", guard.DECISIONS)
         self.private = self.root / guard.PRIVATE
         for name in (".gitignore", ".gitattributes", "scripts/enterprise_guard.py", ".githooks/pre-commit"):
             target = self.root / name
@@ -130,7 +130,7 @@ class GitTests(GuardFixture):
         change.start()
         self.addCleanup(change.stop)
         self.git("init", "-q")
-        self.git("add", ".gitignore", ".gitattributes", guard.CATALOG)
+        self.git("add", ".gitignore", ".gitattributes", guard.CATALOG, guard.DECISIONS)
         guard.check(self.root, init=True)
         self.sentinel = self.private / "sources" / "private-test-only.md"
         self.sentinel.write_bytes(b"fictional-example")

@@ -2,7 +2,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +9,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from scripts.enterprise_guard import copy_public
 from scripts import check_environment as check
 
 
@@ -18,10 +18,7 @@ class HandoffTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "新电脑 AI数仓"
-        for name in check.FILES:
-            target = self.root / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(check.ROOT / name, target)
+        copy_public(check.ROOT, self.root)
 
     def test_platform_paths(self):
         self.assertEqual(check.venv_python(self.root, True), self.root / ".venv/Scripts/python.exe")

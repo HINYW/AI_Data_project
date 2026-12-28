@@ -7,6 +7,8 @@ import sys
 
 from .artifact_checker import preview
 from workflow.engine import ROOT
+from scripts.check_knowledge import resolve_dialect
+from scripts.enterprise_guard import check_path
 
 
 def main():
@@ -14,7 +16,7 @@ def main():
     parser.add_argument("file", type=Path)
     parser.add_argument("--stage", choices=["model_design", "model_development", "data_validation"],
                         default="data_validation")
-    parser.add_argument("--dialect", choices=["spark", "hive"], default="spark")
+    parser.add_argument("--dialect", choices=["spark", "hive"])
     parser.add_argument("--schema", type=Path)
     parser.add_argument("--partition", type=date.fromisoformat)
     parser.add_argument("--domain", default="")
@@ -24,9 +26,10 @@ def main():
         if args.file.suffix.lower() != ".sql":
             raise ValueError("预检仅接受 .sql 文件")
         name = "schema.sql" if args.stage == "model_design" else args.file.name
-        result = preview(ROOT, {name: args.file.read_bytes()}, args.stage, args.demo, args.domain,
-                         args.partition.isoformat() if args.partition else None, args.dialect,
-                         args.schema.read_bytes() if args.schema else None)
+        result = preview(ROOT, {name: check_path(args.file).read_bytes()}, args.stage, args.demo, args.domain,
+                         args.partition.isoformat() if args.partition else None,
+                         resolve_dialect(ROOT, args.dialect, args.demo),
+                         check_path(args.schema).read_bytes() if args.schema else None)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return int(result["blocked"])
     except (ValueError, KeyError, TypeError, OSError) as exc:

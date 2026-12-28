@@ -70,8 +70,10 @@ def commit(folder, state, action, **details):
     event = {"action": action, "details": details, "state": state}
     path = folder / "history" / f"{state['revision']:08d}.json"
     ensure(not path.exists(), "事件编号冲突")
-    atomic(path, encode(event))
+    raw = encode(event)
+    atomic(path, raw)
     atomic(folder / "state.json", encode(state))
+    return raw
 
 
 def records(folder):

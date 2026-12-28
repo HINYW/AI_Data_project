@@ -6,12 +6,14 @@ import sys
 import tomllib
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.enterprise_guard import CATEGORIES, check_path, read_public_catalog
+from scripts.check_framework import check_profile
+
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = "example:order_payment"
-CATEGORIES = {
-    "分层", "维度建模", "表命名", "字段命名", "标准词根", "数据类型", "SQL 开发", "SQL 性能",
-    "数据质量", "数据安全", "指标口径", "表元数据", "业务术语", "公共模型与维度", "数据血缘",
-}
 
 
 def require(condition, message):
@@ -19,20 +21,37 @@ def require(condition, message):
         raise ValueError(message)
 
 
+IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+
+
+def validate_domain(domain):
+    require(isinstance(domain, str) and IDENTIFIER.fullmatch(domain), "业务域标识无效。")
+
+
+def resolve_dialect(root, dialect=None, demo=False):
+    if dialect is None:
+        dialect = "spark" if demo else tomllib.loads(
+            check_path(root / "config/project.toml", boundary=root).read_text(encoding="utf-8"))["default_dialect"]
+    require(dialect in ("spark", "hive"), "方言无效")
+    check_profile(root, dialect)
+    return dialect
+
+
 def local_file(base, name):
     require(not Path(name).is_absolute() and ".." not in Path(name).parts, f"路径无效 {name}")
-    path = (base / name).resolve()
+    path = check_path(base / name, boundary=base)
     require(path.is_relative_to(base.resolve()) and path.is_file(), f"路径无效 {name}")
     return path
 
 
 def read_catalog(root):
-    base = (root / "knowledge").resolve()
-    config = tomllib.loads((root / "config/workflow.toml").read_text(encoding="utf-8"))
+    root = check_path(root)
+    base = check_path(root / "knowledge", boundary=root)
+    config = tomllib.loads(check_path(root / "config/workflow.toml", boundary=root).read_text(encoding="utf-8"))
     roles = {s["role"] for s in config["stages"]}
-    entries = tomllib.loads((base / "catalog.toml").read_text(encoding="utf-8"))["entries"]
+    entries = read_public_catalog(root)
     ids, paths = set(), set()
-    decisions = (root / "docs/技术决策记录.md").read_text(encoding="utf-8")
+    origins = {}
     for entry in entries:
         key = entry["id"]
         require(key.strip() and key not in ids, f"条目标识重复或为空 {key}")
@@ -42,18 +61,13 @@ def read_catalog(root):
         file = local_file(base, entry["path"])
         require(file not in paths and file.read_text(encoding="utf-8").strip(), f"文件重复或为空 {key}")
         paths.add(file)
-        source, _, refs = entry["source"].partition("#")
-        origin = local_file(root, source)
+        source = entry["source"].partition("#")[0]
+        if source not in origins:
+            origins[source] = local_file(root, source)
         status, scope = entry["status"], entry["scope"]
         if status == "active" and scope == "project":
-            require(source == "docs/技术决策记录.md" and refs and
-                    all(f"| {r} |" in decisions for r in refs.split("、")), f"缺少项目决策依据 {key}")
             require(entry["path"].startswith("standards/") and "项目约定" in
                     file.read_text(encoding="utf-8").splitlines()[0], f"非项目规范 {key}")
-        elif status == "active" and scope == "enterprise":
-            require(file.is_relative_to(base / "enterprise") and origin.is_relative_to(base / "enterprise")
-                    and origin != file and origin.stat().st_size and entry.get("domain", "").strip()
-                    and entry.get("approval_ref", "").strip(), f"缺少独立的企业依据或批准记录 {key}")
         else:
             require((status, scope) in {("example", DEMO), ("pending", "enterprise"),
                                         ("template", "template")}, f"状态与范围不匹配 {key}")
@@ -65,8 +79,13 @@ def read_catalog(root):
     return entries, roles
 
 
-def select(entries, role=None, demo=False, dialect="spark", domain=None):
+def select(entries, role=None, demo=False, dialect=None, domain=None):
     """项目约定供两种场景参考，企业与演示数据不混用。"""
+    if domain:
+        validate_domain(domain)
+    if dialect is None:
+        dialect = resolve_dialect(ROOT, None, demo)
+    require(dialect in ("spark", "hive"), "方言无效")
     for e in entries:
         if role and role not in e["roles"]:
             continue
@@ -142,18 +161,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--role", help="使用 config/workflow.toml 中的角色名")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--domain", help="仅选择完全匹配此业务域的已生效企业条目")
+    mode.add_argument("--domain", help="指定业务域，个人查询需同时指定 --personal 和 --role")
     mode.add_argument("--demo", action="store_true", help="显式纳入虚构订单示例")
-    parser.add_argument("--dialect", choices=("spark", "hive"), default="spark")
+    parser.add_argument("--dialect", choices=("spark", "hive"))
+    parser.add_argument("--personal", action="store_true", help="仅查询本机有效个人条目，必须指定角色和域")
+    parser.add_argument("--keyword")
     parser.add_argument("--metric", help="查询样例指标的口径和完整来源，仅在 --demo 下可用")
     args = parser.parse_args()
     try:
+        if args.personal:
+            from scripts.personal_knowledge import query_cli
+            require(not args.demo and not args.metric, "个人范围不能用于订单演练")
+            return query_cli(ROOT, args.role, args.domain, args.dialect, args.keyword)
+        require(not args.keyword, "关键词需要 --personal")
         entries, roles = read_catalog(ROOT)
         if args.role and args.role not in roles:
             raise ValueError(f"未知角色 {args.role}")
         if args.metric and not args.demo:
             raise ValueError("样例指标查询需要 --demo")
-        selected = list(select(entries, args.role, args.demo, args.dialect, args.domain))
+        dialect = resolve_dialect(ROOT, args.dialect, args.demo)
+        selected = list(select(entries, args.role, args.demo, dialect, args.domain))
         if args.demo:
             metrics, columns = check_example(ROOT, entries)
             print(f"[虚构演练] {len(metrics)} 项指标，{len(columns)} 个目标字段。")
