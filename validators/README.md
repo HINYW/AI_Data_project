@@ -36,7 +36,7 @@
 ## 交付约束
 
 - 分析原始材料留在 00_input。阶段目录仅接收非空 UTF-8 Markdown、JSON、SQL，无链接、无文件名大小写冲突。嵌套目录及大写 SQL 扩展同样检查。分析交付只收文档与 JSON。报告内容及嵌入文档的代码片段仍需人工审阅。
-- 设计的 schema.sql 使用显式 CREATE TABLE，支持 ORC、Parquet 和单个日期分区。Hive 样例采用 STORED AS，Spark 可使用 USING。字段及目标表的全部词根需来自适用 JSON 词根库。正式库须经[知识目录](../knowledge/README.md)核验，scope 为 enterprise，roots 为词根到非空释义的对象。未提供正式词根时设计提交会阻断。
+- 设计的 schema.sql 使用显式 CREATE TABLE，支持 ORC、Parquet 和单个日期分区。Hive 样例采用 STORED AS，Spark 可使用 USING。默认企业路径要求有效的企业词根，企业私有加载器尚未建设。无依据时继续阻断，不回退个人或演示词根。订单演练保持原有 JSON 词根。
 - 开发允许查询和对设计目标 INSERT … SELECT。使用静态分区写入时，日期字面值必须等于建档日期，禁止全表覆盖。每个分支按设计顺序逐列输出，表达式显式起别名。init.sql 之外的 ETL 应覆盖所有目标。重复执行策略、历史回补及调度占位符由人工核实。
 - 上游矩阵为离线保守默认值，企业例外需另行确认。仅演练允许 dws_trade_user_di 按[示例血缘](../knowledge/lineage/order_payment.json)直接引用 ods_order_info。源表原名、源字段、外部模型及跨库同义名称需要人工核对。
 - 质检和验证脚本只接受查询。数据验证仍分计划和结果两次提交。检查不会执行 SQL、调用数据库客户端或提供写库开关。
@@ -47,3 +47,9 @@
 Git 工作副本使用 .codex/hooks.json 的 PreToolUse 和 validators/hook.py。按[官方说明](https://learn.chatgpt.com/docs/hooks.md)在可信项目中检查配置与脚本，使用 /hooks 审阅后才可启用。更新定义后重新核实信任状态。macOS 需 python3，Windows PowerShell 需 py -3。无 Git 的 ZIP 副本直接使用工作流。
 
 该辅助检查对常见 Bash 直接调用（如 hive、beeline、spark-sql、spark-submit）返回拒绝，不记录命令。别名、包装程序、MCP、Python 驱动及外部终端不在可靠覆盖范围内。Hook 未启用、命令超时或解析器漏报均不能视为已授权。项目本身不持有凭据，不提供 SQL 执行接口。实际数据库权限须在外部隔离。
+
+## 个人词根预检
+
+个人设计、开发显式使用 --personal --domain，按[命名手册](../docs/V1.2广告词根与命名手册.md)列出 --require-topic 和可选 --names。开发预检同时提供 --schema，脚本文件按实际目标表命名。NAM001 和 NAM002 继续阻断，缺依据、字典不一致或附件无效时拒绝完成检查。预检不写需求审批，个人库加载可能按登记协议完成中断批次。不要在真实库上做恢复试验。
+
+个人来源映射会检查带括号的直接列引用及带括号的物理表，集合查询的每个输出分支都要符合设计。已登记的直接来源不匹配或多源缺限定时触发 NAM002。分支无法确认、输出别名或列序错误时触发 DEV001。参见[示例及限制](../docs/V1.2广告词根与命名手册.md)和[回归测试](../tests/test_word_roots.py)。

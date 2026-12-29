@@ -36,7 +36,7 @@ def read_roots(material):
     return roots
 
 
-def run(files, state, material):
+def run(files, state, material, *, vocabulary=None):
     check_files(files)
     stage = state["current_stage"]
     if stage == "requirement_analysis":
@@ -61,11 +61,32 @@ def run(files, state, material):
     if (project["mode"] != "offline" or project["security"]["allow_database_connection"] is not False
             or project["security"]["allow_database_write"] is not False):
         raise ValueError("仅支持离线检查")
-    return inspect(files, stage, state["dialect"], state["partition"], policy,
-                   project["partition_column"], read_roots(material), approved)
+    personal = state.get("personal") and stage in {"model_design", "model_development"}
+    if personal:
+        if (state["demo"] or not state["domain"] or "personal.required_missing" in material
+                or vocabulary is None or material.get("personal.roots.sha256") != vocabulary.digest.encode()):
+            raise ValueError("缺少唯一、有效且已绑定的个人标准词根或必要知识，请核对角色、版本和范围。")
+        if stage == "model_development" and state["stages"]["model_design"]["checks"].get(
+                "roots_sha256") != vocabulary.digest:
+            raise ValueError("个人标准词根与已审设计版本不一致。")
+    elif vocabulary is not None:
+        raise ValueError("当前范围不允许个人标准词根。")
+    result = inspect(files, stage, state["dialect"], state["partition"], policy,
+                     project["partition_column"], vocabulary.roots if personal else read_roots(material),
+                     approved, vocabulary=vocabulary)
+    if personal:
+        result["roots_sha256"] = vocabulary.digest
+        for name, data in files.items():
+            if Path(name).name.casefold() == "naming.json":
+                if stage != "model_design" or name != "naming.json":
+                    raise ValueError("命名清单须位于设计交付根目录，使用小写 naming.json。")
+                from .word_roots import inspect_manifest
+                inspect_manifest(data, vocabulary, result["schemas"], state["partition"])
+    return result
 
 
-def preview(root, files, stage, demo, domain, day, dialect, schema=None):
+def preview(root, files, stage, demo, domain, day, dialect, schema=None, *,
+            personal=False, require_topic=None):
     from scripts.check_roles import catalog
     from workflow.artifacts import rules
     specs = {s["id"]: s for s in catalog(root)}
@@ -74,11 +95,19 @@ def preview(root, files, stage, demo, domain, day, dialect, schema=None):
         raise ValueError("演示和企业业务域不可混用")
     if stage == "model_development" and schema is None:
         raise ValueError("开发预检需要 --schema 指定设计文件")
-    materials = rules(root, state, specs.values())
+    if personal:
+        from scripts.personal_knowledge import dependencies, load
+        if demo or not domain or stage not in {"model_design", "model_development"}:
+            raise ValueError("个人词根预检仅用于指定正式业务域的设计和开发。")
+        state.update(personal=True, required_topics=dependencies(load(root), domain, dialect, require_topic))
+    elif require_topic is not None:
+        raise ValueError("必要主题须使用个人范围。")
+    vocabularies = {}
+    materials = rules(root, state, specs.values(), vocabularies=vocabularies)
     if schema is not None:
         design = run({"schema.sql": schema}, state | {"current_stage": "model_design"},
-                     materials["model_design"])
+                     materials["model_design"], vocabulary=vocabularies.get("model_design"))
         if design["blocked"]:
             return design
         state["stages"]["model_design"] = {"checks": design}
-    return run(files, state, materials[stage])
+    return run(files, state, materials[stage], vocabulary=vocabularies.get(stage))

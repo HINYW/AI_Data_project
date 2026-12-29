@@ -17,14 +17,23 @@ def line_number(node):
 
 
 def projections(query):
+    # 集合运算的括号由 SQLGlot 表示为 Subquery。仅剥离透明包装，
+    # 不向下遍历 FROM 子查询或 CTE，也不把未知分支当作空分支。
+    while isinstance(query, (exp.Subquery, exp.Paren)):
+        if any(v for k, v in query.args.items() if k != "this"):
+            yield None
+            return
+        query = query.this
     if isinstance(query, exp.Select):
         yield query
     elif isinstance(query, exp.SetOperation):
         yield from projections(query.this)
         yield from projections(query.expression)
+    else:
+        yield None
 
 
-def inspect(files, stage, dialect, day, policy, column, roots, approved=None):
+def inspect(files, stage, dialect, day, policy, column, roots, approved=None, *, vocabulary=None):
     if policy["parser"] != "sqlglot==" + sqlglot.__version__:
         raise ValueError("SQLGlot 版本不一致，请按 requirements.txt 安装")
     schemas = {} if approved is None else approved.copy()
@@ -46,7 +55,8 @@ def inspect(files, stage, dialect, day, policy, column, roots, approved=None):
             table = layer_checker.key(tree.this.this)
             if table in schemas:
                 issue("DEV001", tree, "同一目标重复建表")
-            schemas[table] = naming_checker.definition(tree, roots, policy["upstream"], column, issue)
+            schemas[table] = naming_checker.definition(tree, roots, policy["upstream"], column, issue,
+                                                       vocabulary=vocabulary)
             return
         for query in tree.find_all(exp.Select):
             if not query.expressions:
@@ -58,16 +68,22 @@ def inspect(files, stage, dialect, day, policy, column, roots, approved=None):
         if isinstance(tree, exp.Insert):
             target = layer_checker.key(tree.this)
             naming_checker.check_name(tree.this, roots, policy["upstream"], issue, table=True)
+            if vocabulary:
+                naming_checker.check_target(tree.this, vocabulary, issue)
+                if filename not in {"init.sql", tree.this.name + ".sql"}:
+                    issue("NAM001", tree.this, "ETL 脚本须按目标表名命名")
             schema = schemas.get(target)
             if not schema:
                 issue("DEV001", tree.this, "写入目标不在已审批设计中")
             else:
                 if schema["partitioned"] != bool(tree.this.args.get("partition")):
                     issue("DEV001", tree.this, "静态分区与设计不一致")
-                branches = list(projections(tree.expression))
-                if not branches:
-                    issue("DEV001", tree, "无法确认输出列")
-                for branch in branches:
+                for branch in projections(tree.expression):
+                    if branch is None:
+                        issue("DEV001", tree, "无法确认查询分支的输出列")
+                        continue
+                    if vocabulary:
+                        naming_checker.check_projection(branch, vocabulary, issue)
                     if [x.output_name for x in branch.expressions] != schema["columns"]:
                         issue("DEV001", branch, "输出名称或顺序与设计不一致，请显式列出字段及别名")
         deps = layer_checker.sources(tree, target, schemas, policy, column, issue)
@@ -91,6 +107,9 @@ def inspect(files, stage, dialect, day, policy, column, roots, approved=None):
                     issue("SQL001", None, "存在多余逗号", line=token.line)
             trees = [t for t in sqlglot.parse(text, read=dialect)
                      if t is not None and not isinstance(t, exp.Semicolon)]
+            if vocabulary and stage == "model_development" and filename != "init.sql" and not any(
+                    isinstance(t, exp.Insert) for t in trees):
+                issue("NAM001", None, "独立 ETL 文件需包含对应目标的写入语句")
             if not trees:
                 issue("SQL001", None, "没有可检查语句")
             for number, tree in enumerate(trees, 1):

@@ -238,8 +238,12 @@ roles=["requirement-analyst"]
             def now(cls, tz=None):
                 return datetime.now(tz) + timedelta(days=1)
 
+        # 词根选择、登记事件与工作流提交使用同一个模拟日。
+        def tomorrow():
+            return Tomorrow.now(timezone.utc).isoformat()
+
         with patch.object(kb, "datetime", Tomorrow), patch.object(
-                kb, "now", side_effect=lambda: Tomorrow.now(timezone.utc).isoformat()):
+                kb, "now", side_effect=tomorrow), patch("workflow.state.now", side_effect=tomorrow):
             self.assertEqual(self.action()["status"], "INVALIDATED")
             self.draft()
             with self.assertRaisesRegex(WorkflowError, "必要知识"):
@@ -536,7 +540,9 @@ roles=["requirement-analyst"]
             def now(cls, tz=None):
                 return datetime.now(tz) + timedelta(days=1)
 
-        with patch.object(kb, "datetime", Tomorrow):
+        # 同一天新建需求的提交时间也须跟随模拟时钟。
+        with patch.object(kb, "datetime", Tomorrow), patch(
+                "workflow.state.now", side_effect=lambda: Tomorrow.now(timezone.utc).isoformat()):
             self.assertEqual(self.action()["status"], "INVALIDATED")
             self.draft()
             with self.assertRaisesRegex(WorkflowError, "必要知识"):

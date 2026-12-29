@@ -2,6 +2,7 @@
 import json
 import re
 import tempfile
+from contextlib import ExitStack
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
@@ -125,7 +126,7 @@ class Workflow:
                 target="", revision=None, require_topic=None, no_dependencies=False, reference=""):
         folder = self.folder(name)
         ensure(folder.is_dir(), "需求不存在")
-        with store.locked(self.base, name):
+        with store.locked(self.base, name), ExitStack() as locks:
             if action == "history":
                 return [json.loads(p.read_bytes()) for p in store.records(folder)]
             state = store.load(folder)
@@ -133,7 +134,16 @@ class Workflow:
                 ensure(action == "status", "已归档，不能再流转")
                 return state
             inputs = self._capture(folder / "00_input", "input") if (folder / "00_input").exists() else {}
-            rules = artifacts.rules(self.root, state, self.specs.values())
+            vocabularies = {}
+            # 固定顺序为需求锁、个人登记锁。交互式 rebind 不持有登记锁等待输入。
+            protected = state.get("personal") and action in {"submit", "approve", "archive"}
+            checked_day = None
+            if protected:
+                from scripts.personal_knowledge import utc_day
+                checked_day = utc_day()
+
+            rules = artifacts.rules(self.root, state, self.specs.values(), vocabularies=vocabularies,
+                                    hold=locks if protected else None)
             drift = self._drift(folder, state, inputs, rules)
             if drift:
                 self._invalidate(state, drift[0])
@@ -181,8 +191,14 @@ class Workflow:
                 ensure(inputs and all(b.strip() for b in inputs.values()), "输入缺失或为空")
                 ensure(actor.strip(), "请记录执行者")
                 if not state["demo"] and current == "model_development":
-                    ensure(artifact_checker.read_roots(rules[current]),
-                           "正式开发缺少适用的已生效企业词根，请先完成知识确认")
+                    if state.get("personal"):
+                        vocabulary = vocabularies.get(current)
+                        ensure(vocabulary is not None and "personal.required_missing" not in rules[current]
+                               and vocabulary.digest == state["stages"]["model_design"]["checks"].get("roots_sha256"),
+                               "正式开发缺少与已审设计一致的个人标准词根或必要知识")
+                    else:
+                        ensure(artifact_checker.read_roots(rules[current]),
+                               "正式开发缺少适用的已生效企业词根，请先完成知识确认")
                 if current == "quality_review":
                     dev = state["stages"]["model_development"]["author"]
                     ensure(actor.strip().casefold() != dev.casefold(), "开发人员不能独立复核自己的实现")
@@ -233,7 +249,8 @@ class Workflow:
                 rendered = template.replace("{{requirement_id}}", name).replace("{{version}}", f"v{item['version']}")
                 issues = artifacts.check_delivery(files, spec, rendered)
                 try:
-                    checks = artifact_checker.run(files, state, rules[current])
+                    checks = artifact_checker.run(files, state, rules[current],
+                                                  vocabulary=vocabularies.get(current))
                 except ValueError as exc:
                     raise WorkflowError(str(exc)) from exc
                 if checks:
@@ -250,7 +267,7 @@ class Workflow:
                         item["files"] = artifacts.save(folder, {k: files[k] for k in ("checks.sql", "assertions.json")})
                         item["result_binding"] = approval.binding(state, item)
                         item["status"] = state["status"] = "WAITING_RESULT"
-                        self._commit(folder, state, "wait_for_result", **details)
+                        self._commit(folder, state, "wait_for_result", checked_day=checked_day, **details)
                         return state
                     ensure(status == "WAITING_RESULT", "先提交校验计划，取得版本标识后再附 results.json")
                     try:
@@ -271,7 +288,8 @@ class Workflow:
                     # 使用冻结交付和当前解析器重算，防止报告缺失或过期。
                     submitted = self._capture(self._work(folder, current, item), current)
                     ensure(artifacts.manifest(submitted) == item["files"], "交付文件已变更")
-                    checked = artifact_checker.run(submitted, state, rules[current])
+                    checked = artifact_checker.run(submitted, state, rules[current],
+                                                   vocabulary=vocabularies.get(current))
                     ensure(not checked["blocked"] and checked == item.get("checks"), "静态检查结果已变更")
                 record = approval.decision(state, stage, version, actor, note)
                 details["decision"] = record
@@ -298,10 +316,9 @@ class Workflow:
                     "open_issues": state["stages"]["quality_review"]["open_issues"],
                     "static_findings": [i for entry in state["stages"].values()
                                         for i in entry.get("checks", {}).get("issues", [])],
-                    "at": store.now(),
                 }
                 state["status"] = "ARCHIVED"
             else:
                 raise WorkflowError(f"不支持此命令 {action}")
-            self._commit(folder, state, action, **details)
+            self._commit(folder, state, action, checked_day=checked_day, **details)
             return state

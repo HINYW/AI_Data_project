@@ -62,14 +62,14 @@ def save(folder, files):
     return manifest(files)
 
 
-def rules(root, state, stages):
+def rules(root, state, stages, *, vocabularies=None, hold=None):
     entries, _ = read_catalog(root)
     resolve_dialect(root, state["dialect"], state["demo"])
     personal = None
     if state.get("personal"):
         from scripts.personal_knowledge import load
         ensure(not state["demo"] and state["domain"].strip(), "个人知识需要明确正式业务域")
-        personal = load(root)
+        personal = load(root, hold=hold)
     result = {}
     shared = {}
     for spec in stages:
@@ -87,7 +87,17 @@ def rules(root, state, stages):
         material = {name: shared[name] for name in paths}
         if personal is not None:
             from scripts.personal_knowledge import binding
-            summary, missing = binding(personal, state, role)
+            bound = {}
+            summary, missing = binding(personal, state, role, bound=bound)
+            if spec["id"] in {"model_design", "model_development"}:
+                from validators.word_roots import select as select_roots
+                vocabulary = select_roots(bound)
+                name = "validators/word_roots.py"
+                material[name] = check_path(root / name, boundary=root).read_bytes()
+                if vocabulary is not None:
+                    material["personal.roots.sha256"] = vocabulary.digest.encode()
+                    if vocabularies is not None:
+                        vocabularies[spec["id"]] = vocabulary
             material["personal.sha256"] = summary.encode()
             if missing:
                 material["personal.required_missing"] = b"1"

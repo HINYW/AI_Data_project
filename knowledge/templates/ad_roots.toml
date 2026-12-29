@@ -1,0 +1,66 @@
+# AI 起草，未登记、未批准。虚构映射仅作格式示例。正式使用前必须另行核实来源和范围。
+id = "ad_naming_hive"
+version = 1
+topic = "ad_naming"
+category = "标准词根"
+source_kind = "fictional"
+source = "AI-DW 虚构广告命名示例"
+section = "V1.2 广告词根与命名手册首批链路"
+domain = "ads"
+roles = ["model-designer", "model-developer"]
+dialect = "hive"
+expires = "2027-12-31"
+exceptions = "演示一个历史字段组合，须核对独立依据。"
+examples = "campaign_id 为候选标准名，plan_id 仅作来源。"
+checks = "按角色、引擎、域及版本检查目标与来源。"
+impact = "模型设计及开发，命名不批准指标口径。"
+content = '''
+{
+  "roots": {
+    "ods":"原始层", "dim":"维度层", "dwd":"明细层", "dws":"汇总层", "ads":"应用层",
+    "di":"日增量", "df":"日全量", "id":"标识", "dt":"业务日分区", "time":"时间",
+    "date":"日期", "count":"次数", "amount":"金额", "micros":"百万分之一货币单位",
+    "currency":"币种", "code":"编码", "weight":"权重", "status":"状态", "legacy":"历史",
+    "warehouse":"仓库", "ad":"广告", "advertiser":"广告主", "account":"账户", "campaign":"投放计划",
+    "creative":"创意", "budget":"预算", "media":"媒体", "placement":"广告位",
+    "request":"请求", "bid":"出价", "impression":"曝光", "click":"点击",
+    "conversion":"转化", "attribution":"归因", "touch":"触点", "event":"事件",
+    "billing":"计费", "charge":"扣费", "refund":"退款", "reversal":"冲正",
+    "spend":"消耗", "revenue":"收入", "settlement":"结算", "quality":"质量",
+    "invalid":"无效", "performance":"效果", "ctr":"点击率", "cvr":"转化率",
+    "cpm":"千次曝光成本", "cpc":"单次点击成本", "cpa":"单次行动成本",
+    "ecpm":"有效千次曝光收益", "roas":"广告支出回报", "roi":"投资回报",
+    "fill":"填充", "rate":"比率", "usage":"使用"
+  },
+  "aliases": {"plan":"campaign", "imp":"impression", "clk":"click", "conv":"conversion", "cnt":"count"},
+  "sources": {
+    "ods_ad_campaign.plan_id":"campaign_id", "ods_ad_creative.asset_id":"creative_id",
+    "ods_ad_impression.imp_id":"impression_id", "ods_ad_click.clk_id":"click_id",
+    "ods_ad_conversion.conv_id":"conversion_id", "ods_ad_attribution.touch_no":"touch_id",
+    "ods_ad_billing.charge_no":"charge_id", "ods_ad_billing.debit_micros":"charge_micros"
+  },
+  "databases":["ad_warehouse"],
+  "tables":[
+    "ods_ad_campaign","ods_ad_creative","ods_ad_impression","ods_ad_click",
+    "ods_ad_conversion","ods_ad_attribution","ods_ad_billing",
+    "dim_ad_campaign_df","dim_ad_creative_df",
+    "dwd_ad_impression_di","dwd_ad_click_di","dwd_ad_conversion_di",
+    "dwd_ad_attribution_di","dwd_ad_billing_di",
+    "dws_ad_creative_di","ads_ad_performance_di"
+  ],
+  "fields":[
+    "advertiser_id","account_id","campaign_id","creative_id","media_id","placement_id",
+    "request_id","bid_id","impression_id","click_id","conversion_id","touch_id",
+    "attribution_weight","event_id","event_time","event_date","campaign_status",
+    "charge_id","refund_id","reversal_id","currency_code","settlement_id"
+  ],
+  "partitions":["dt"],
+  "metrics":[
+    "request_count","impression_count","click_count","conversion_count","invalid_click_count",
+    "budget_micros","charge_micros","refund_micros","reversal_micros","spend_micros",
+    "revenue_micros","settlement_micros","ctr","cvr","cpm","cpc","cpa","ecpm",
+    "roas","roi","fill_rate","budget_usage_rate"
+  ],
+  "exceptions":{"legacy_campaign_id":"虚构历史计划键，保留上游对照，示例编号 EX01"}
+}
+'''

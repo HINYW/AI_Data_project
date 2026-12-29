@@ -21,15 +21,24 @@ def main():
     parser.add_argument("--partition", type=date.fromisoformat)
     parser.add_argument("--domain", default="")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--personal", action="store_true")
+    parser.add_argument("--require-topic", action="append", metavar="ROLE:TOPIC")
+    parser.add_argument("--names", type=Path, help="个人设计的指标及目录清单 naming.json")
     args = parser.parse_args()
     try:
         if args.file.suffix.lower() != ".sql":
             raise ValueError("预检仅接受 .sql 文件")
         name = "schema.sql" if args.stage == "model_design" else args.file.name
-        result = preview(ROOT, {name: check_path(args.file).read_bytes()}, args.stage, args.demo, args.domain,
+        files = {name: check_path(args.file).read_bytes()}
+        if args.names:
+            if args.stage != "model_design" or not args.personal:
+                raise ValueError("--names 仅用于个人模型设计")
+            files["naming.json"] = check_path(args.names).read_bytes()
+        result = preview(ROOT, files, args.stage, args.demo, args.domain,
                          args.partition.isoformat() if args.partition else None,
                          resolve_dialect(ROOT, args.dialect, args.demo),
-                         check_path(args.schema).read_bytes() if args.schema else None)
+                         check_path(args.schema).read_bytes() if args.schema else None,
+                         personal=args.personal, require_topic=args.require_topic)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return int(result["blocked"])
     except (ValueError, KeyError, TypeError, OSError) as exc:

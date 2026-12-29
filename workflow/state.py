@@ -64,9 +64,16 @@ def encode(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
 
 
-def commit(folder, state, action, **details):
+def commit(folder, state, action, *, checked_day=None, **details):
+    # 逻辑提交时刻只取一次。先核对知识有效日，再生成修订和归档记录。
+    timestamp = now()
+    if checked_day is not None:
+        ensure(datetime.fromisoformat(timestamp).astimezone(timezone.utc).date() == checked_day,
+               "个人知识校验跨越 UTC 日期，请刷新后重试")
     state["revision"] += 1
-    state["updated_at"] = now()
+    state["updated_at"] = timestamp
+    if action == "archive":
+        state["archive"]["at"] = timestamp
     event = {"action": action, "details": details, "state": state}
     path = folder / "history" / f"{state['revision']:08d}.json"
     ensure(not path.exists(), "事件编号冲突")

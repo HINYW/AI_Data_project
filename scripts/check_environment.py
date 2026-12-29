@@ -12,6 +12,8 @@ FILES = (
     *(f"tests/test_{name}.py" for name in (
         "framework", "handoff", "knowledge", "roles", "validators", "workflow", "phase2_review")),
     "scripts/personal_knowledge.py", "tests/test_personal.py",
+    "validators/word_roots.py", "knowledge/templates/ad_roots.toml",
+    "docs/V1.2广告词根与命名手册.md", "tests/test_word_roots.py",
     "docs/V1.2个人知识管理指南.md", "docs/V1.2个人标准与广告分类草案.md",
     "knowledge/templates/personal.md", "knowledge/templates/environment.toml",
     "knowledge/templates/fictional.json",

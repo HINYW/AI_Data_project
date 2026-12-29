@@ -1,5 +1,6 @@
 """本机个人知识登记与复核。运行 python -m scripts.personal_knowledge --help。"""
 import argparse
+from contextlib import ExitStack
 from datetime import date, datetime, timezone
 import hashlib
 import json
@@ -12,7 +13,7 @@ import unicodedata
 
 from scripts import enterprise_guard as guard
 from scripts.check_knowledge import CATEGORIES, IDENTIFIER, ROOT, resolve_dialect, validate_domain
-from workflow.state import atomic, encode, locked, now
+from workflow.state import WorkflowError, atomic, encode, locked, now
 
 TAGS = CATEGORIES | {"环境兼容", "广告业务过程与总线矩阵", "加载与回补", "历史案例与异常"}
 FIELDS = {"id", "version", "topic", "category", "source_kind", "source", "section", "domain",
@@ -35,6 +36,10 @@ class KnowledgeError(ValueError):
 def require(ok, message):
     if not ok:
         raise KnowledgeError(message)
+
+
+def utc_day():
+    return datetime.now(timezone.utc).date()
 
 
 def fingerprint(data):
@@ -192,6 +197,12 @@ class Registry:
                         and IDENTIFIER.fullmatch(event["actor"]) and IDENTIFIER.fullmatch(event["reference"]),
                         "缺少绑定本版本的人工审核依据。")
             if action in {"submit", "approve", "resolve"}:
+                if not replay and item["category"] == "标准词根" and item["source_kind"] != "fictional":
+                    from validators.word_roots import parse as parse_roots
+                    try:
+                        parse_roots(item["content"], key)
+                    except ValueError:
+                        raise KnowledgeError("标准词根结构或映射无效，请登记修订版。") from None
                 require(item["expires"] >= day.isoformat(), "条目已过期。")
                 if not replay:
                     require(set(item["roles"]) <= self.roles, "原角色已变化，需新版复核。")
@@ -229,7 +240,7 @@ class Registry:
         require(role in self.roles and domain and IDENTIFIER.fullmatch(domain)
                 and dialect in ("spark", "hive"), "个人查询需要有效角色、业务域和方言。")
         blocked = self.blocked_topics()
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = utc_day().isoformat()
         return {key: item for key, item in self.items.items()
                 if self.status[key] == "active" and item["expires"] >= today
                 and (domain, dialect, item["topic"]) not in blocked
@@ -276,15 +287,21 @@ def dependencies(book, domain, dialect, requested=None):
     return {role: sorted(values) for role, values in result.items()}
 
 
-def binding(book, state, role):
+def binding(book, state, role, *, bound=None):
     """已失效的依赖不能从必需清单消失。未迁移的旧个人需求先人工重绑。"""
     needs = state.get("required_topics")
     if needs is None:
         return fingerprint(["legacy"]), True
     domain, dialect = state["domain"], state["dialect"]
     required = needs.get(role, [])
-    available = {topic_key(domain, dialect, role, v["topic"]): key
-                 for key, v in book.select(role, domain, dialect).items()} if required else {}
+    available = {}
+    if required:
+        for key, item in book.select(role, domain, dialect).items():
+            token = topic_key(domain, dialect, role, item["topic"])
+            if token in required:
+                available[token] = key
+                if bound is not None:
+                    bound[key] = item
     refs = [(topic, available.get(topic)) for topic in required]
     # 没有相关事件时保留旧版摘要，避免无关需求失效。
     markers = {topic_key(d, engine, role, topic): marker
@@ -301,7 +318,7 @@ def confirm_rebind(name, revision, previous, replacement, actor, reference):
     decision = f"rebind {name} {revision} {token}"
     print("将替换完整必要主题清单。旧范围与新范围摘要", previous, replacement)
     if not replacement:
-        print("将解除全部个人主题依赖。企业词根和安全要求仍然生效。")
+        print("将解除全部个人主题依赖。无有效个人词根将阻断个人设计和开发，安全要求仍然生效。")
     print("确认调整请逐字输入", decision)
     require(input("> ") == decision, "未确认调整依赖。")
     return token
@@ -404,11 +421,16 @@ FAILURES = (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionE
             subprocess.SubprocessError, OverflowError, EOFError)
 
 
-def load(root):
+def load(root, *, hold=None):
+    """普通读取立即释放。个人送审、批准、归档由调用方持锁到事件提交完毕。"""
     try:
         guard.check(root)
-        with locked(root / guard.PERSONAL, "registry-v2"):
+        with ExitStack() as local:
+            owner = local if hold is None else hold
+            owner.enter_context(locked(root / guard.PERSONAL, "registry-v2"))
             return _read(root)
+    except WorkflowError:
+        raise KnowledgeError("个人知识库正被使用或无法加锁，请稍后刷新重试。") from None
     except FAILURES:
         raise KnowledgeError("个人库隔离或历史校验失败，请在本机检查。") from None
 
