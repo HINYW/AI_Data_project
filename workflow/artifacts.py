@@ -80,7 +80,9 @@ def rules(root, state, stages, *, vocabularies=None, hold=None):
         if spec["id"] != "requirement_analysis":
             paths.append("config/quality_rules.toml")
             paths.extend("validators/" + name + ".py" for name in (
-                "artifact_checker", "sql_checker", "layer_checker", "naming_checker", "security_checker"))
+                "artifact_checker", "sql_checker", "contracts", "layer_checker", "naming_checker", "security_checker"))
+        if spec["id"] == "data_validation":
+            paths.append("workflow/approval.py")
         for name in paths:
             if name not in shared:
                 shared[name] = check_path(root / name, boundary=root).read_bytes()

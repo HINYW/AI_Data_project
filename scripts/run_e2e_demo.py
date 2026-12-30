@@ -16,6 +16,7 @@ from scripts.enterprise_guard import copy_public, check_export, check_path, insp
 from scripts.check_knowledge import check_example, read_catalog
 from scripts.order_queries import APPROVED, evaluate
 from scripts.order_replay import diagnostics, materialize
+from validators.contracts import document, physical_type
 from workflow import artifacts, state as store
 from workflow.engine import ROOT, Workflow, WorkflowError
 
@@ -52,8 +53,34 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def design_dictionary(path, models):
+    """物理字典只提供分区和列。模型粒度、键与复用说明由既有模型提供。"""
+    try:
+        raw = document(check_path(path).read_bytes())
+    except (ValueError, RecursionError):
+        raise RuntimeError("演练源字典无效或包含重复键") from None
+    require(isinstance(raw, dict) and raw.keys() == {"tables"}, "演练源字典顶层字段异常")
+    tables = raw["tables"]
+    require(isinstance(tables, dict) and tables.keys() == models.keys(), "演练模型与字典范围不一致")
+    result = {}
+    for name, model in models.items():
+        record = tables[name]
+        require(isinstance(record, dict) and record.keys() == {"partition", "columns"}
+                and record["partition"] == "dt", "演练源字典表属性或分区异常")
+        columns = record["columns"]
+        require(isinstance(columns, list) and all(
+            isinstance(c, dict) and c.keys() == {"name", "type"}
+            and isinstance(c["name"], str) and physical_type(c["type"]) is not None
+            for c in columns), "演练源字典列属性或类型异常")
+        names = [c["name"] for c in columns]
+        require(len(names) == len(set(names)) and set(names) == set(model["fields"]) | {"dt"},
+                "演练源字典字段与模型不一致")
+        result[name] = dict(model, partition="dt", columns=columns)
+    return {"tables": result}
+
+
 def isolate(root):
-    copy_public(ROOT, root, "knowledge", "config", "templates", "docs", "validators",
+    copy_public(ROOT, root, "knowledge", "config", "templates", "docs", "validators", "workflow",
                 ".codex/agents", ".agents/skills", "examples/order_payment")
 
 
@@ -122,13 +149,14 @@ class Replay:
         self.decide()
 
     def design(self):
+        dictionary = design_dictionary(self.sql / "dictionary.json", self.model)
         self.start(DESIGN)
         write(self.out, "design.md", self.header +
               "采用 DWD 支付事实、DWS 用户日汇总、ADS 全站日概览。表均按 dt 每日静态覆盖。"
               "迟到支付按支付日重建三层，历史订单保留用户映射。演练只保存本次快照，无生产保留期。\n\n" +
               "\n".join(f"- {k}，{v['grain']}，键 {', '.join(v['key'])}" for k, v in self.model.items()))
         write(self.out, "schema.sql", (self.sql / "schema.sql").read_text(encoding="utf-8"))
-        write(self.out, "dictionary.json", self.model)
+        write(self.out, "dictionary.json", dictionary)
         write(self.out, "lineage.json", {k: v for k, v in self.columns.items() if k.split(".")[0] in self.model})
         write(self.out, "reuse.md", "复用订单词根和候选模型。ODS 订单直接提供当日下单人群，"
               "DWD 提供支付人群，DWS 全外连接保留仅支付历史订单的用户。当前属性仅用于样例切片。")

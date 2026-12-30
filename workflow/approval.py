@@ -1,7 +1,6 @@
 """人工审批及离线验收证据的结构检查。"""
-import math
 from datetime import datetime
-from .artifacts import json_file
+from decimal import Decimal
 from .state import ensure, now
 
 
@@ -16,7 +15,8 @@ def decision(state, stage, version, actor, note):
 
 
 def assertions(files, state):
-    obj = json_file(files, "assertions.json")
+    from validators.contracts import document
+    obj = document(files["assertions.json"])
     ensure(isinstance(obj, dict) and obj, "断言应为非空编号到检查定义的映射")
     expected = {}
     for key, spec in obj.items():
@@ -25,11 +25,12 @@ def assertions(files, state):
             ensure(isinstance(spec.get(field), str) and spec[field].strip(), f"断言缺少 {field}")
         ensure(spec.get("script") == "checks.sql" and spec.get("engine") == state["dialect"]
                and spec.get("partition") == state["partition"], f"断言目标不符 {key}")
-        ensure(spec.get("compare") == "eq" and spec.get("tolerance") == 0,
+        ensure(spec.get("compare") == "eq" and type(spec.get("tolerance")) in (int, Decimal)
+               and spec["tolerance"] == 0,
                "V1 仅支持精确相等且容差为零的断言")
         value = spec["expected"]
         ensure(not isinstance(value, (dict, list))
-               and (not isinstance(value, float) or math.isfinite(value)), "断言需要标量预期值")
+               and (not isinstance(value, Decimal) or value.is_finite()), "断言需要标量预期值")
         expected[key] = value
     return expected
 
@@ -43,7 +44,11 @@ def binding(state, item):
 
 def check_evidence(files, state, item):
     expected = assertions(files, state)
-    result = json_file(files, "results.json")
+    from validators.contracts import document
+    try:
+        result = document(files["results.json"])
+    except (ValueError, RecursionError):
+        raise ValueError("结果含重复键、非法数值或无效 JSON") from None
     ensure(isinstance(result, dict), "验证结果需要对象")
     for key, value in binding(state, item).items():
         ensure(result.get(key) == value and type(result.get(key)) is type(value), f"执行依据不匹配 {key}")

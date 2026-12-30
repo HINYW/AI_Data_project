@@ -36,13 +36,20 @@ def read_roots(material):
     return roots
 
 
-def run(files, state, material, *, vocabulary=None):
+def run(files, state, material, *, vocabulary=None, partial=False):
     check_files(files)
     stage = state["current_stage"]
     if stage == "requirement_analysis":
         if any(name.lower().endswith(".sql") for name in files):
             raise ValueError("原始 SQL 请保留在 00_input，分析交付只接受文档和 JSON")
         return None
+    required = {"model_design": ("schema.sql", "dictionary.json"),
+                "data_validation": ("checks.sql", "assertions.json")}.get(stage, ())
+    if not partial and any(name not in files for name in required):
+        raise ValueError("送审需要配套 SQL 和 JSON 附件")
+    for filename, expected in (("dictionary.json", "model_design"), ("assertions.json", "data_validation")):
+        if filename in files and stage != expected:
+            raise ValueError("附件与当前检查阶段不符")
     try:
         from .sql_checker import inspect
     except ImportError:
@@ -106,8 +113,8 @@ def preview(root, files, stage, demo, domain, day, dialect, schema=None, *,
     materials = rules(root, state, specs.values(), vocabularies=vocabularies)
     if schema is not None:
         design = run({"schema.sql": schema}, state | {"current_stage": "model_design"},
-                     materials["model_design"], vocabulary=vocabularies.get("model_design"))
+                     materials["model_design"], vocabulary=vocabularies.get("model_design"), partial=True)
         if design["blocked"]:
             return design
         state["stages"]["model_design"] = {"checks": design}
-    return run(files, state, materials[stage], vocabulary=vocabularies.get(stage))
+    return run(files, state, materials[stage], vocabulary=vocabularies.get(stage), partial=True)

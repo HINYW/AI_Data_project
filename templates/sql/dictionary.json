@@ -1,0 +1,13 @@
+{
+  "tables": {
+    "dwd_trade_payment": {
+      "grain": "虚构单日支付编号，需先独立排除同键不同内容",
+      "partition": "dt",
+      "columns": [
+        {"name":"payment_id","type":"STRING"},
+        {"name":"amount_cents","type":"DECIMAL(18,0)","unit":"分"},
+        {"name":"dt","type":"STRING"}
+      ]
+    }
+  }
+}

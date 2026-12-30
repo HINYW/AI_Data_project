@@ -1,0 +1,35 @@
+{
+  "tables": {
+    "dwd_trade_payment": {
+      "partition": "dt",
+      "columns": [
+        {"name":"payment_id","type":"STRING"},
+        {"name":"user_id","type":"STRING"},
+        {"name":"pay_dt","type":"DATE"},
+        {"name":"amount_cents","type":"BIGINT"},
+        {"name":"dt","type":"STRING"}
+      ]
+    },
+    "dws_trade_user_di": {
+      "partition": "dt",
+      "columns": [
+        {"name":"user_id","type":"STRING"},
+        {"name":"order_count","type":"BIGINT"},
+        {"name":"has_pay","type":"INT"},
+        {"name":"pay_cents","type":"BIGINT"},
+        {"name":"dt","type":"STRING"}
+      ]
+    },
+    "ads_trade_overview_di": {
+      "partition": "dt",
+      "columns": [
+        {"name":"order_count","type":"BIGINT"},
+        {"name":"order_users","type":"BIGINT"},
+        {"name":"pay_users","type":"BIGINT"},
+        {"name":"pay_cents","type":"BIGINT"},
+        {"name":"conversion_pct","type":"DECIMAL(7,2)"},
+        {"name":"dt","type":"STRING"}
+      ]
+    }
+  }
+}

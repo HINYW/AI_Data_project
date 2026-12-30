@@ -9,6 +9,13 @@ def key(table):
     return ".".join(p.name for p in table.parts)
 
 
+def possible_same_target(left, right):
+    """仅用于冲突判断。离线无法推断当前库，未限定的同名目标可能命中任一库。"""
+    left_db, _, left_name = left.casefold().rpartition(".")
+    right_db, _, right_name = right.casefold().rpartition(".")
+    return left_name == right_name and (not left_db or not right_db or left_db == right_db)
+
+
 def conjuncts(expression):
     """只展开当前作用域顶层的 AND，避免误用 OR、否定和子查询内的条件。"""
     term = expression.unnest()

@@ -45,6 +45,9 @@ class WorkflowTests(unittest.TestCase):
         report.write_text("模拟阶段交付，无真实审批效力", encoding="utf-8")
         for name in spec["companions"]:
             value = '{"test":1}' if name.endswith(".json") else "模拟内容"
+            if name == "dictionary.json":
+                value = json.dumps({"tables": {"dwd_trade_payment": {
+                    "columns": [{"name": "payment_id", "type": "STRING"}]}}})
             if name == "assertions.json":
                 value = json.dumps({"test": {"expected": 1, "purpose": "行数", "basis": "模拟预期",
                                               "script": "checks.sql", "partition": state["partition"],
@@ -52,7 +55,7 @@ class WorkflowTests(unittest.TestCase):
             if name == "issues.json":
                 value = "[]"
             if name.endswith(".sql"):
-                value = DDL if name == "schema.sql" else "SELECT 1"
+                value = DDL if name == "schema.sql" else "SELECT 1 AS test"
             (folder / name).write_text(value, encoding="utf-8")
         if spec["id"] == "model_development":
             (folder / "etl.sql").write_text(ETL, encoding="utf-8")
@@ -358,3 +361,147 @@ class WorkflowTests(unittest.TestCase):
         (folder / "etl.sql").write_bytes(b"SELECT 1")
         with self.assertRaisesRegex(WorkflowError, "DEV001"):
             self.execute("submit")
+
+    def test_dictionary_rejection_retry_and_rule_drift(self):
+        self.advance(1)
+        path = self.draft() / "dictionary.json"
+        good = path.read_bytes()
+        path.write_bytes(good.replace(b"STRING", b"BIGINT"))
+        with self.assertRaisesRegex(WorkflowError, "DEV001"):
+            self.execute("submit")
+        self.assertEqual(self.execute("history")[-1]["action"], "checks_rejected")
+        self.assertEqual(self.execute()["status"], "RUNNING")
+        path.write_bytes(good)
+        state = self.approve(self.execute("submit"))
+        self.assertEqual(state["current_stage"], "model_development")
+        rule = self.root / "validators/contracts.py"
+        rule.write_bytes(rule.read_bytes() + b"\n# rule drift\n")
+        state = self.execute()
+        self.assertEqual(state["current_stage"], "model_design")
+        self.assertEqual(state["status"], "INVALIDATED")
+        self.assertNotIn("approval", self.stage(state))
+        self.assertEqual(state["stages"]["requirement_analysis"]["status"], "APPROVED")
+
+    def test_unbound_output_never_reaches_result_wait(self):
+        self.advance(4)
+        path = self.draft() / "checks.sql"
+        good = path.read_bytes()
+        path.write_bytes(b"SELECT 1 AS other")
+        with self.assertRaisesRegex(WorkflowError, "DEV001"):
+            self.execute("submit")
+        self.assertNotIn("result_binding", self.stage(self.execute()))
+        path.write_bytes(good)
+        waiting = self.execute("submit")
+        self.assertEqual(waiting["status"], "WAITING_RESULT")
+        self.assertEqual(self.stage(waiting)["checks"]["pairing"], "checked")
+        rule = self.root / "workflow/approval.py"
+        rule.write_bytes(rule.read_bytes() + b"\n# updated validation\n")
+        state = self.execute()
+        self.assertEqual(state["current_stage"], "data_validation")
+        self.assertEqual(state["status"], "INVALIDATED")
+        self.assertNotIn("result_binding", self.stage(state))
+        self.assertIn("result_binding", self.stage(self.execute("history")[-2]["state"]))
+        self.draft()
+        retry = self.execute("submit")
+        self.assertNotEqual(self.stage(retry)["result_binding"], self.stage(waiting)["result_binding"])
+
+    def test_duplicate_result_does_not_override_failure(self):
+        path, valid = self.wait()
+        raw = json.dumps(valid).replace('"test": 1', '"test": 2, "test": 1')
+        self.assertIn('"test": 2', raw)
+        (path / "results.json").write_bytes(raw.encode())
+        with self.assertRaisesRegex(ValueError, "重复键"):
+            self.execute("submit")
+        self.assertEqual(self.execute("history")[-1]["action"], "result_rejected")
+        (path / "results.json").write_bytes(store.encode(valid))
+        self.assertEqual(self.execute("submit")["status"], "PENDING_APPROVAL")
+
+    def test_frozen_decimal_amount_rejects_cent_difference_and_recovers(self):
+        self.advance(4)
+        path = self.draft()
+        script = path / "checks.sql"
+        script.write_bytes(b"SELECT CAST(100000000000000.10 AS DECIMAL(18,2)) AS test")
+        spec = path / "assertions.json"
+        good = spec.read_bytes().replace(b'"expected": 1', b'"expected": 100000000000000.10')
+        spec.write_bytes(good.replace(b'"tolerance": 0', b'"tolerance": 1e-400'))
+        with self.assertRaisesRegex(WorkflowError, "DEV001"):
+            self.execute("submit")
+        self.assertNotIn("result_binding", self.stage(self.execute()))
+        spec.write_bytes(good)
+        waiting = self.execute("submit")
+        result = self.stage(waiting)["result_binding"] | dict(source="synthetic", engine_version="mock",
+            executed_at="2026-01-15T12:00:00Z", actual={"test": 0})
+        raw = store.encode(result)
+        for amount in (b"100000000000000.09", b"100000000000000.50"):
+            (path / "results.json").write_bytes(raw.replace(b'"test": 0', b'"test": ' + amount))
+            with self.assertRaisesRegex(WorkflowError, "断言未通过"):
+                self.execute("submit")
+            self.assertEqual(self.execute("history")[-1]["action"], "result_rejected")
+            self.assertEqual(self.execute()["status"], "WAITING_RESULT")
+        (path / "results.json").write_bytes(raw.replace(b'"test": 0', b'"test": 100000000000000.10'))
+        self.assertEqual(self.approve(self.execute("submit"))["status"], "COMPLETED")
+        self.assertEqual(self.execute("archive")["status"], "ARCHIVED")
+
+    def test_failed_and_rejected_bindings_only_remain_in_history(self):
+        path, old = self.wait()
+        for action, status in (("fail", "FAILED"), ("reject", "REJECTED")):
+            before = self.execute()
+            with self.subTest(action=action):
+                if action == "fail":
+                    ended = self.execute(action, note="synthetic failure")
+                else:
+                    ended = self.execute(action, stage=before["current_stage"],
+                                         version=self.stage(before)["version"], actor="fixture", note="retry")
+                self.assertEqual(ended["status"], status)
+                self.assertNotIn("result_binding", self.stage(ended))
+                self.assertNotIn("result_binding", self.stage(self.execute()))
+                self.assertEqual(self.stage(self.execute("history")[-2]["state"])["result_binding"],
+                                 self.stage(before)["result_binding"])
+                path = self.draft()
+                waiting = self.execute("submit")
+                self.assertNotEqual(self.stage(waiting)["run"], old["run"])
+                (path / "results.json").write_bytes(store.encode(old))
+                with self.assertRaisesRegex(WorkflowError, "run"):
+                    self.execute("submit")
+                self.assertEqual(self.execute("history")[-1]["action"], "result_rejected")
+                old.update(self.stage(waiting)["result_binding"])
+                (path / "results.json").write_bytes(store.encode(old))
+                self.assertEqual(self.execute("submit")["status"], "PENDING_APPROVAL")
+
+    def test_legacy_failed_binding_hidden_without_rewriting_events(self):
+        self.wait()
+        binding = self.stage(self.execute())["result_binding"]
+        legacy = self.execute("fail", note="old version")
+        self.stage(legacy)["result_binding"] = binding
+        cached = self.folder / "state.json"
+        event = self.folder / "history" / f"{legacy['revision']:08d}.json"
+        previous = json.loads(event.read_bytes())
+        raw = store.encode(previous | {"state": legacy})
+        event.write_bytes(raw)
+        cached.write_bytes(store.encode(legacy))
+        self.assertNotIn("result_binding", self.stage(self.execute()))
+        self.assertEqual(event.read_bytes(), raw)
+        self.assertEqual(self.execute("history")[-1]["state"], legacy)
+
+    def test_extra_validation_sql_before_and_after_binding(self):
+        self.advance(4)
+        path = self.draft()
+        extra = path / "other.sql"
+        extra.write_bytes(b"SELECT 2 AS x")
+        with self.assertRaisesRegex(WorkflowError, "validation_scope"):
+            self.execute("submit")
+        self.assertNotIn("result_binding", self.stage(self.execute()))
+        extra.unlink()
+        waiting = self.execute("submit")
+        binding = self.stage(waiting)["result_binding"]
+        result = binding | dict(source="synthetic", engine_version="mock",
+                                executed_at="2026-01-15T12:00:00Z", actual={"test": 1})
+        (path / "results.json").write_bytes(store.encode(result))
+        for sql, reason in ((b"SELECT 2 AS x", "validation_scope"), (ETL.encode(), "SEC001")):
+            extra.write_bytes(sql)
+            with self.assertRaisesRegex(WorkflowError, reason):
+                self.execute("submit")
+            self.assertEqual(self.execute("history")[-1]["action"], "checks_rejected")
+            self.assertEqual(self.execute()["status"], "WAITING_RESULT")
+        extra.unlink()
+        self.assertEqual(self.execute("submit")["status"], "PENDING_APPROVAL")

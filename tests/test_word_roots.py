@@ -268,6 +268,8 @@ class WorkflowFixture(LocalFixture):
         (out / Path(spec["template"]).name).write_bytes(b"fictional")
         for name in spec["companions"]:
             data = {"schema.sql":DDL, "init.sql":"SELECT 1", "issues.json":"[]",
+                    "dictionary.json":json.dumps({"tables":{TABLE:{"partition":"dt", "columns":[
+                        {"name":"click_id","type":"STRING"}, {"name":"dt","type":"STRING"}]}}}),
                     "checks.sql":"SELECT 1 AS num",
                     "assertions.json":json.dumps(dict(num=dict(expected=1, purpose="synthetic",
                         basis="demo", script="checks.sql", partition=DAY, engine="hive",
@@ -362,7 +364,7 @@ class ConcurrentTests(WorkflowFixture):
 
     def setUp(self):
         super().setUp()
-        kb.guard.copy_public(kb.ROOT, self.root, "scripts", "workflow")
+        kb.guard.copy_public(kb.ROOT, self.root, "scripts")  # isolate 已复制 workflow
 
     def writer(self, expected):
         code = """

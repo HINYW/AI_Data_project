@@ -12,6 +12,10 @@ FILES = (
     *(f"tests/test_{name}.py" for name in (
         "framework", "handoff", "knowledge", "roles", "validators", "workflow", "phase2_review")),
     "scripts/personal_knowledge.py", "tests/test_personal.py",
+    "validators/contracts.py", "tests/test_sql_contracts.py", "docs/V1.2HiveSQL开发与检查指南.md",
+    "examples/order_payment/e2e/dictionary.json", "templates/sql/dictionary.json",
+    *(f"templates/sql/{dialect}/{name}" for dialect in ("hive", "spark")
+      for name in ("schema.sql", "dwd_trade_payment.sql", "checks.sql", "assertions.json")),
     "validators/word_roots.py", "knowledge/templates/ad_roots.toml",
     "docs/V1.2广告词根与命名手册.md", "tests/test_word_roots.py",
     "docs/V1.2个人知识管理指南.md", "docs/V1.2个人标准与广告分类草案.md",

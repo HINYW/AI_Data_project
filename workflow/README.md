@@ -53,7 +53,9 @@
 
 质检的 --actor 必须与开发执行者不同。issues.json 使用数组，无发现时写 []。每项至少写 severity（block、high、warning）、status（open、resolved）及 evidence。按角色说明补充规则、位置、影响和复查依据。未解决的 block 禁止提交，其他未关闭问题随最终状态保留。
 
-验证分两次提交。先准备 validation.md 计划、只读 checks.sql 和 assertions.json。首次提交不带 results.json，进入 WAITING_RESULT。此时可以更新报告和补充结果，改动校验脚本或断言会使该版本失效。下面以测试数据举例。
+设计时按[第四阶段指南](../docs/V1.2HiveSQL开发与检查指南.md)提交 schema.sql 和 dictionary.json，完整列序须包含分区列。开发 init.sql 只接受查询。校验脚本的外层输出与断言逐一对应，表达式显式起别名。可选 query 使用 Q01、Q02 等语句序号。规则快照含 validators/contracts.py，验证阶段另含 workflow/approval.py。失败、驳回或失效后，当前状态撤下旧 result_binding，原始绑定仍在历史事件中。旧版状态读取时也按此规则展示。缓存 state.json 在恢复旧事件时可能仍含历史绑定。查看当前依据请使用 status --full 和阶段状态，仅 WAITING_RESULT 可接收本轮结果。不要直接从缓存或旧事件复制绑定。重新送审后须使用新 run 取得结果。
+
+验证分两次提交。先准备 validation.md 计划、只读 checks.sql 和 assertions.json。正式校验仅接受根目录 checks.sql，可包含多条带明确输出的查询。等待回传期间增加其他 SQL 也会被阻断。首次提交不带 results.json，进入 WAITING_RESULT。此时可以更新报告和补充结果，改动校验脚本或断言会使该版本失效。下面以测试数据举例。
 
 ```json
 {
@@ -70,7 +72,7 @@
 }
 ```
 
-只有取得对应版本的脱敏执行结果后，才将 status 中的 result_binding 全部字段复制到 results.json 顶层，并在同一对象内增加 source、executed_at（含时区的 ISO 时间）、engine_version 和 actual（断言编号到实测标量的映射）。禁止从预期文件捏造实测。当前只支持等值、零容差和相同 JSON 类型，建议金额使用整数分。数量、编号、脚本摘要或结果不符时保留拒绝事件，未通过前禁止放行。核对报告后再次 submit，等待最终人工确认。
+只有取得对应版本的脱敏执行结果后，才将 status 中的 result_binding 全部字段复制到 results.json 顶层，并在同一对象内增加 source、executed_at（含时区的 ISO 时间）、engine_version 和 actual（断言编号到实测标量的映射）。禁止从预期文件捏造实测。小数及科学计数法按原始 JSON 十进制文本精确比较。容差只能是数值零。布尔、整数、小数和字符串分别核对，建议金额使用已确认的整数分。单次 result_rejected 仍保留本轮等待状态和绑定。数量、编号、脚本摘要或结果不符时保留拒绝事件，未通过前禁止放行。核对报告后再次 submit，等待最终人工确认。
 
 ## 返工、恢复与历史
 

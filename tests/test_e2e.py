@@ -1,4 +1,5 @@
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -125,3 +126,64 @@ class OrderReplayTests(unittest.TestCase):
                 run(export=Path(temp))
         with self.assertRaises(ValueError):
             run(export=ROOT / "requirements" / ID)
+
+    def test_physical_dictionary_whitelist_and_model_ownership(self):
+        from scripts.run_e2e_demo import design_dictionary
+        source = SAMPLE / "e2e/dictionary.json"
+        models = read(ROOT / "knowledge/models/order_payment.json")["models"]
+        models.pop("dim_user")
+        expected = copy.deepcopy(models)
+        good = design_dictionary(source, models)["tables"]
+        key = "dwd_trade_payment"
+        for name, model in models.items():
+            self.assertEqual({field: good[name][field] for field in model}, model)
+            self.assertEqual(good[name]["partition"], "dt")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "dictionary.json"
+            for level, field in (("root", "extra"), ("table", "grain"), ("table", "review_note"),
+                                 ("table", "key"), ("table", "fields"), ("table", "reuse"),
+                                 ("column", "extra"), ("column", "name"), ("column", "type")):
+                obj = read(source)
+                record = obj["tables"][key]
+                where = {"root": obj, "table": record, "column": record["columns"][0]}[level]
+                where[field] = "LOCAL_FAKE_NOTE"
+                target.write_bytes(json.dumps(obj).encode())
+                with self.subTest(level=level, field=field), self.assertRaises(RuntimeError) as caught:
+                    design_dictionary(target, models)
+                self.assertNotIn("LOCAL_FAKE_NOTE", str(caught.exception))
+            for token in (b'"tables":', b'"partition":', b'"name":', b'"type":'):
+                target.write_bytes(source.read_bytes().replace(token, token + b'"wrong",' + token, 1))
+                with self.assertRaisesRegex(RuntimeError, "重复键"):
+                    design_dictionary(target, models)
+        self.assertEqual(models, expected)
+
+    def test_invalid_source_dictionary_cannot_reach_history_or_export(self):
+        from scripts import run_e2e_demo as demo
+        original = demo.Replay.design
+        marker = b"LOCAL_FAKE_NOTE"
+        for dialect in ("hive", "spark"):
+            for bad in (b'"partition":"wrong","partition":"dt","grain":"x","review_note":"LOCAL_FAKE_NOTE"',
+                        b'"partition":"dt","review_note":"LOCAL_FAKE_NOTE"'):
+                observed = []
+
+                def inject(replay):
+                    path = replay.sql / "dictionary.json"
+                    path.write_bytes(path.read_bytes().replace(b'"partition": "dt"', bad, 1))
+                    before = replay.verified_history()
+                    try:
+                        original(replay)
+                    finally:
+                        observed.append(True)
+                        self.assertEqual(replay.verified_history(), before)
+                        for item in (replay.folder / "history").rglob("*"):
+                            if item.is_file():
+                                self.assertNotIn(marker, item.read_bytes())
+
+                with self.subTest(dialect=dialect, bad=bad), tempfile.TemporaryDirectory() as tmp, \
+                        patch.object(demo.Replay, "design", inject):
+                    target = Path(tmp) / "export"
+                    with self.assertRaisesRegex(RuntimeError, "源字典") as caught:
+                        demo.run(dialect, target)
+                    self.assertNotIn(marker.decode(), str(caught.exception))
+                    self.assertEqual(observed, [True])
+                    self.assertFalse(target.exists())

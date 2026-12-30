@@ -5,7 +5,13 @@ from sqlglot import exp
 
 def check(tree, stage, filename, day, column, dialect, issue):
     def deny(reason):
-        issue("SEC001", tree, reason)
+        issue("SEC001", tree, reason, check="write_scope" if isinstance(tree, (exp.Insert, exp.Create))
+              else "SEC001")
+
+    def ordinary_target(table):
+        return (len(table.parts) <= 2 and all(isinstance(p, exp.Identifier) and p.name
+                and "." not in p.name for p in table.parts)
+                and all(k in {"this", "db", "partition"} or not v for k, v in table.args.items()))
 
     for node in tree.walk():
         if (node is not tree and isinstance(node, (exp.DDL, exp.DML))) or isinstance(
@@ -34,6 +40,10 @@ def check(tree, stage, filename, day, column, dialect, issue):
                 or not isinstance(tree.this, exp.Schema) or not isinstance(tree.this.this, exp.Table)):
             deny("仅支持显式列定义的 CREATE TABLE")
             return False
+        if (not ordinary_target(tree.this.this) or tree.this.this.args.get("partition")
+                or any(v and k not in {"this", "kind", "exists", "properties"} for k, v in tree.args.items())):
+            deny("建表目标或修饰项超出可核对范围")
+            return False
         for prop in (tree.args.get("properties") or exp.Properties()).expressions:
             if isinstance(prop, exp.PartitionedByProperty):
                 continue
@@ -48,6 +58,11 @@ def check(tree, stage, filename, day, column, dialect, issue):
     if isinstance(tree, exp.Insert) and stage == "model_development":
         if not isinstance(tree.this, exp.Table) or not isinstance(tree.expression, (exp.Select, exp.SetOperation)):
             deny("仅支持 INSERT [OVERWRITE] TABLE … SELECT")
+            return False
+        if (filename.rsplit("/", 1)[-1].casefold() == "init.sql" or not ordinary_target(tree.this)
+                or any(v and k not in {"this", "expression", "overwrite", "with_"}
+                       for k, v in tree.args.items())):
+            deny("初始化脚本只读，写入仅接受普通库表和显式列序，不允许附加写入范围")
             return False
         part = tree.this.args.get("partition")
         if part or tree.args.get("overwrite"):

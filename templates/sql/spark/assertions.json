@@ -1,0 +1,13 @@
+{
+  "invalid_keys": {
+    "purpose": "检查支付键重复和空值",
+    "basis": "虚构单日支付编号应唯一且非空",
+    "script": "checks.sql",
+    "query": "Q01",
+    "engine": "spark",
+    "partition": "2026-01-15",
+    "expected": 0,
+    "compare": "eq",
+    "tolerance": 0
+  }
+}

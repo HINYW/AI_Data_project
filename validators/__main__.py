@@ -18,6 +18,8 @@ def main():
                         default="data_validation")
     parser.add_argument("--dialect", choices=["spark", "hive"])
     parser.add_argument("--schema", type=Path)
+    parser.add_argument("--dictionary", type=Path, help="设计字典 dictionary.json")
+    parser.add_argument("--assertions", type=Path, help="校验断言 assertions.json")
     parser.add_argument("--partition", type=date.fromisoformat)
     parser.add_argument("--domain", default="")
     parser.add_argument("--demo", action="store_true")
@@ -30,6 +32,12 @@ def main():
             raise ValueError("预检仅接受 .sql 文件")
         name = "schema.sql" if args.stage == "model_design" else args.file.name
         files = {name: check_path(args.file).read_bytes()}
+        if args.dictionary:
+            files["dictionary.json"] = check_path(args.dictionary).read_bytes()
+        if args.assertions:
+            if name != "checks.sql":
+                raise ValueError("--assertions 仅与 checks.sql 配对")
+            files["assertions.json"] = check_path(args.assertions).read_bytes()
         if args.names:
             if args.stage != "model_design" or not args.personal:
                 raise ValueError("--names 仅用于个人模型设计")

@@ -14,6 +14,12 @@
 
 预期三次均为 `blocked=false`、`executed=false`。把第二条的日期换成 2026-01-16 可复现 SEC001。退出码 0 表示没有静态阻断，1 表示存在阻断，2 表示预检未完成。正式预检默认 Hive 3.1.2 和只读验证阶段，--demo 仍默认 Spark，显式 --dialect 优先。正式预检去掉 --demo，改用 --domain 指定已登记业务域。预检只比较本次传入的脚本与设计，多个 ETL 文件共同覆盖设计时以工作流整批检查为准。
 
+## V1.2 第四阶段 · 配套附件
+
+完整命令和反例见[Hive SQL 开发与检查指南](../docs/V1.2HiveSQL开发与检查指南.md)。设计预检加 `--dictionary`，校验预检给 checks.sql 加 `--assertions` 并指定对应日期和方言。配套检查拒绝字典的表列、分区、类型及精度差异，拒绝查询输出、断言键、编号与引擎等不一致。单文件预检缺附件显示 `pairing=not_provided`。送审不可缺附件。开发的 init.sql 保持只读，同批同目标禁止混用覆盖和其他写入。目标冲突比较忽略大小写，同名目标任一侧缺库名时按可能重合处理，不扩大已审目标授权。只接受单段表名或库表两段目标。
+
+保留原编号和等级。新增问题明细用 check 区分 dictionary、assertions、write_scope 和 validation_scope。验证计划仅绑定根目录 checks.sql，多条检查放在同一文件，新增 SQL 文件会阻断配对。断言小数和容差从原始 JSON 文本按十进制精确解析。position 指向附件对应的逻辑位置，若有 sql_file，statement 和 line 对应此脚本。impact、suggestion 提供风险和修订方向。通过配对只证明受支持的结构相符。
+
 ## 如何阅读检查结果
 
 [规则清单](../config/quality_rules.toml)登记 14 项。以下 9 项有静态检查，语法解析基于 SQLGlot，不能证明引擎一定接受或执行成功。

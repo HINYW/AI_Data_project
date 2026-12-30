@@ -99,6 +99,8 @@ class Workflow:
             if item["version"]:
                 item["status"] = "INVALIDATED"
                 item.pop("approval", None)
+                # 旧绑定仅随历史事件保留，当前状态不再向执行端展示失效版本。
+                item.pop("result_binding", None)
         state.update(current_stage=stage, status="INVALIDATED")
         state.pop("paused_from", None)
 
@@ -130,6 +132,10 @@ class Workflow:
             if action == "history":
                 return [json.loads(p.read_bytes()) for p in store.records(folder)]
             state = store.load(folder)
+            # 旧版失败或驳回事件可能携带绑定。只清理当前视图，不回写历史事件。
+            for entry in state["stages"].values():
+                if entry["status"] in RESTARTABLE:
+                    entry.pop("result_binding", None)
             if state["status"] == "ARCHIVED":
                 ensure(action == "status", "已归档，不能再流转")
                 return state
@@ -226,6 +232,7 @@ class Workflow:
             elif action == "fail":
                 ensure(status in {"RUNNING", "WAITING_RESULT"} and note.strip(), "记录失败需要运行中任务和原因")
                 item["partial"] = artifacts.save(folder, self._capture(self._work(folder, current, item), current))
+                item.pop("result_binding", None)
                 item["status"] = state["status"] = "FAILED"
             elif action == "rework":
                 ensure(target in self.order[:idx+1] and state["stages"][target]["version"] > 0,
@@ -294,6 +301,7 @@ class Workflow:
                 record = approval.decision(state, stage, version, actor, note)
                 details["decision"] = record
                 if action == "reject":
+                    item.pop("result_binding", None)
                     item["status"] = state["status"] = "REJECTED"
                 else:
                     item.update(status="APPROVED", approval=record)

@@ -65,6 +65,11 @@ def load_templates(root, *, check_profiles=True):
             set(rules["rules"]) != mandatory | {"SQL002", "SQL003", "SQL004", "MOD002", "MOD003",
                                                "DQ001", "DQ002", "DQ003"}):
         raise ValueError("分层依赖或规则清单不完整")
+    levels = {"SQL002": "warning", "SQL003": "high", "SQL004": "high", "MOD003": "warning"}
+    if (rules.get("manual") != ["MOD002", "MOD003"] or
+            rules.get("evidence") != ["DQ001", "DQ002", "DQ003"] or
+            any(rule.get("severity") != levels.get(code, "block") for code, rule in rules["rules"].items())):
+        raise ValueError("检查等级、人工复核或执行证据清单与原 14 项规则不一致")
     for code, rule in rules["rules"].items():
         if not rule["name"] or rule["severity"] not in {"block", "high", "warning"}:
             raise ValueError(f"无效规则 {code}")
