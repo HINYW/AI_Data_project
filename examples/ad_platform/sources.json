@@ -1,0 +1,159 @@
+{
+  "scope": "fictional",
+  "version": 1,
+  "status": "pending",
+  "domain": "ads",
+  "dialect": "hive",
+  "timezone": "UTC",
+  "system": "single_fixture",
+  "constraints": "单虚构系统，每账户一个账本。批次与行号在表内唯一。时间用 UTC 整秒，dt 为派生列，不在原始消息内。",
+  "tables": {
+    "ods_ad_campaign": {
+      "grain": "一条计划状态版本的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "plan_id", "valid_from" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "若状态冲突须查有效区间，不跨日加预算",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "plan_id", "type": "STRING", "description": "计划原键", "nullable": false },
+        { "name": "valid_from", "type": "TIMESTAMP", "description": "生效时刻含", "nullable": false },
+        { "name": "valid_to", "type": "TIMESTAMP", "description": "失效时刻不含", "nullable": false },
+        { "name": "campaign_status", "type": "STRING", "description": "计划状态", "nullable": false },
+        { "name": "budget_micros", "type": "BIGINT", "description": "计划版本额度微单位", "nullable": false },
+        { "name": "currency_code", "type": "STRING", "description": "原币", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    },
+    "ods_ad_creative": {
+      "grain": "一条独立创意版本的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "asset_id", "valid_from" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "样例素材一对一，仅凭素材无法反推计划",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "asset_id", "type": "STRING", "description": "素材原键", "nullable": false },
+        { "name": "valid_from", "type": "TIMESTAMP", "description": "生效时刻含", "nullable": false },
+        { "name": "valid_to", "type": "TIMESTAMP", "description": "失效时刻不含", "nullable": false },
+        { "name": "creative_status", "type": "STRING", "description": "创意状态", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    },
+    "ods_ad_impression": {
+      "grain": "一条曝光通知的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "imp_id" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "按通知键去重，不以请求或竞胜替代",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "imp_id", "type": "STRING", "description": "曝光引用", "nullable": false },
+        { "name": "event_time", "type": "TIMESTAMP", "description": "事件或记账时刻", "nullable": false },
+        { "name": "plan_id", "type": "STRING", "description": "计划原键", "nullable": false },
+        { "name": "asset_id", "type": "STRING", "description": "素材原键", "nullable": false },
+        { "name": "media_id", "type": "STRING", "description": "媒体", "nullable": false },
+        { "name": "placement_id", "type": "STRING", "description": "广告位", "nullable": true },
+        { "name": "quality", "type": "STRING", "description": "流量裁定", "nullable": false },
+        { "name": "quality_version", "type": "STRING", "description": "裁定版本", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    },
+    "ods_ad_click": {
+      "grain": "一条点击通知的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "clk_id" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "曝光引用可空，点击键独立",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "clk_id", "type": "STRING", "description": "点击键", "nullable": false },
+        { "name": "imp_id", "type": "STRING", "description": "曝光引用", "nullable": true },
+        { "name": "event_time", "type": "TIMESTAMP", "description": "事件或记账时刻", "nullable": false },
+        { "name": "plan_id", "type": "STRING", "description": "计划原键", "nullable": false },
+        { "name": "asset_id", "type": "STRING", "description": "素材原键", "nullable": false },
+        { "name": "media_id", "type": "STRING", "description": "媒体", "nullable": false },
+        { "name": "placement_id", "type": "STRING", "description": "广告位", "nullable": true },
+        { "name": "quality", "type": "STRING", "description": "流量裁定", "nullable": false },
+        { "name": "quality_version", "type": "STRING", "description": "裁定版本", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    },
+    "ods_ad_conversion": {
+      "grain": "一条行动修订的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "conv_id", "revision" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "同一转化按最大修订取值，旧修订保留",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "conv_id", "type": "STRING", "description": "行动键", "nullable": false },
+        { "name": "revision", "type": "BIGINT", "description": "转化修订序号", "nullable": false },
+        { "name": "event_time", "type": "TIMESTAMP", "description": "事件或记账时刻", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    },
+    "ods_ad_attribution": {
+      "grain": "一条某转化修订的一条点击分摊的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "conv_id", "revision", "rule", "touch_no" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "样例仅点击，绑定修订与规则，份额为百万分之一",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "conv_id", "type": "STRING", "description": "行动键", "nullable": false },
+        { "name": "revision", "type": "BIGINT", "description": "转化修订序号", "nullable": false },
+        { "name": "rule", "type": "STRING", "description": "分配规则版本", "nullable": false },
+        { "name": "touch_no", "type": "STRING", "description": "点击触点键", "nullable": false },
+        { "name": "weight_ppm", "type": "BIGINT", "description": "触点份额百万分数", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    },
+    "ods_ad_billing": {
+      "grain": "一条账本动作的原始送达记录",
+      "key": [ "batch", "seq" ],
+      "identity": [ "account_id", "charge_no" ],
+      "partition": "dt",
+      "mode": "按 arrived 日增量，精确重发仅在下游折叠",
+      "rule": "每次动作独立编号，退款和冲正必须带原扣费引用",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "description": "账户与键的作用域", "nullable": false },
+        { "name": "batch", "type": "STRING", "description": "到达批次", "nullable": false },
+        { "name": "seq", "type": "BIGINT", "description": "批内行号", "nullable": false },
+        { "name": "arrived", "type": "TIMESTAMP", "description": "到达时刻", "nullable": false },
+        { "name": "charge_no", "type": "STRING", "description": "动作流水号", "nullable": false },
+        { "name": "action", "type": "STRING", "description": "动作类型", "nullable": false },
+        { "name": "original", "type": "STRING", "description": "原扣费号", "nullable": true },
+        { "name": "event_time", "type": "TIMESTAMP", "description": "事件或记账时刻", "nullable": false },
+        { "name": "currency_code", "type": "STRING", "description": "原币", "nullable": false },
+        { "name": "debit_micros", "type": "BIGINT", "description": "原币正向绝对量微单位", "nullable": false },
+        { "name": "unit", "type": "STRING", "description": "原币计量单位", "nullable": false },
+        { "name": "dt", "type": "STRING", "description": "到达分区，由 arrived 推导", "nullable": false }
+      ]
+    }
+  }
+}

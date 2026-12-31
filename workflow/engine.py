@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
-from scripts.check_roles import catalog
+from scripts.check_roles import catalog, independent, valid_digests
 from scripts.check_knowledge import read_catalog, resolve_dialect, validate_domain
 from scripts.enterprise_guard import check_path
 from validators import artifact_checker
@@ -99,6 +99,7 @@ class Workflow:
             if item["version"]:
                 item["status"] = "INVALIDATED"
                 item.pop("approval", None)
+                item.pop("citations", None)
                 # 旧绑定仅随历史事件保留，当前状态不再向执行端展示失效版本。
                 item.pop("result_binding", None)
         state.update(current_stage=stage, status="INVALIDATED")
@@ -109,6 +110,9 @@ class Workflow:
             item = state["stages"][stage]
             if item["status"] in RESTARTABLE:
                 break
+            if stage == "quality_review" and not independent(
+                    state["stages"]["model_development"].get("author"), item.get("author")):
+                return stage, "请重新核实开发与质检的独立身份"
             if item["inputs"] != artifacts.manifest(inputs):
                 return stage, "原始输入已变更"
             if not artifacts.same_rules(item["rules"], rules[stage]):
@@ -125,7 +129,13 @@ class Workflow:
         return None
 
     def execute(self, name, action="status", *, stage="", version=None, actor="", note="",
-                target="", revision=None, require_topic=None, no_dependencies=False, reference=""):
+                target="", revision=None, require_topic=None, no_dependencies=False, reference="",
+                cite=None, match=None):
+        ensure(cite is None or (action == "submit" and valid_digests(cite)),
+               "仅送审时接受不重复的本轮完整引用码")
+        ensure(match is None or (action == "references" and valid_digests([match])),
+               "仅引用查询时接受完整个人版本摘要")
+        references = action == "references"
         folder = self.folder(name)
         ensure(folder.is_dir(), "需求不存在")
         with store.locked(self.base, name), ExitStack() as locks:
@@ -142,15 +152,22 @@ class Workflow:
             inputs = self._capture(folder / "00_input", "input") if (folder / "00_input").exists() else {}
             vocabularies = {}
             # 固定顺序为需求锁、个人登记锁。交互式 rebind 不持有登记锁等待输入。
-            protected = state.get("personal") and action in {"submit", "approve", "archive"}
+            protected = state.get("personal") and action in {"submit", "approve", "archive", "references"}
             checked_day = None
             if protected:
                 from scripts.personal_knowledge import utc_day
                 checked_day = utc_day()
 
+            keys = [] if references or cite is not None else None
+            if keys is not None:
+                ensure(type(revision) is int and revision == state["revision"]
+                       and stage == state["current_stage"], "请核对当前阶段与最新修订号")
             rules = artifacts.rules(self.root, state, self.specs.values(), vocabularies=vocabularies,
-                                    hold=locks if protected else None)
+                                    hold=locks if protected else None, personal_keys=keys)
             drift = self._drift(folder, state, inputs, rules)
+            if drift and references:
+                # 预览只报告影响。由原 status 路径执行失效及历史记录。
+                return dict(action="refresh_status", earliest=drift[0], reason=drift[1], options=[])
             if drift:
                 self._invalidate(state, drift[0])
                 self._commit(folder, state, "invalidate", stage=drift[0], reason=drift[1])
@@ -189,6 +206,21 @@ class Workflow:
             spec = self.specs[current]
             status = state["status"]
             details = dict(stage=current, actor=actor.strip(), note=note.strip())
+            if references:
+                ensure(status in {"RUNNING", "WAITING_RESULT"} and item["status"] == status,
+                       "只可查询当前运行或等待结果的版本")
+                missing = next((s for s in self.order[:idx+1] if "personal.required_missing" in rules[s]), None)
+                if missing:
+                    return dict(action="clarify", earliest=missing, reason="必要知识缺失、失效或争议", options=[])
+                if current in {"model_design", "model_development"} and not state["demo"]:
+                    if not (vocabularies.get(current) or artifact_checker.read_roots(rules[current])):
+                        return dict(action="clarify", earliest=current, reason="缺少正式词根", options=[])
+                options = artifacts.reference_options(state, spec, rules[current], keys, match=match)
+                if protected:
+                    ensure(utc_day() == checked_day, "个人知识核验跨日，请刷新")
+                return dict(action="check_sources", stage=current, revision=revision, role=spec["role"],
+                            run=item["run"], demo=state["demo"], dialect=state["dialect"],
+                            domain=state["domain"], options=options, cited=item.get("citations", []))
             if action in {"submit", "approve", "archive"}:
                 ensure(not any("personal.required_missing" in rules[s] for s in self.order[:idx+1]),
                        "必要知识未生效、已过期、已停用或冲突待澄清。请补齐依据或经人工复核调整依赖")
@@ -207,7 +239,7 @@ class Workflow:
                                "正式开发缺少适用的已生效企业词根，请先完成知识确认")
                 if current == "quality_review":
                     dev = state["stages"]["model_development"]["author"]
-                    ensure(actor.strip().casefold() != dev.casefold(), "开发人员不能独立复核自己的实现")
+                    ensure(independent(dev, actor), "开发人员不能独立复核自己的实现")
                 v = item["version"] + 1
                 run = f"v{v:04d}-{uuid4().hex[:12]}"
                 item = dict(status="RUNNING", version=v, run=run, author=actor.strip(),
@@ -232,6 +264,7 @@ class Workflow:
             elif action == "fail":
                 ensure(status in {"RUNNING", "WAITING_RESULT"} and note.strip(), "记录失败需要运行中任务和原因")
                 item["partial"] = artifacts.save(folder, self._capture(self._work(folder, current, item), current))
+                item.pop("citations", None)
                 item.pop("result_binding", None)
                 item["status"] = state["status"] = "FAILED"
             elif action == "rework":
@@ -242,6 +275,10 @@ class Workflow:
                 details["target"] = target
             elif action == "submit":
                 ensure(status in {"RUNNING", "WAITING_RESULT"}, "当前状态不能提交")
+                if cite is not None:
+                    ensure(status == "RUNNING", "等待结果时不得替换验证计划引用")
+                    options = artifacts.reference_options(state, spec, rules[current], keys)
+                    citations = artifacts.cited(options, cite)
                 files = self._capture(self._work(folder, current, item), current)
                 if self.demo_files is not None:
                     expected = self.demo_files[current]
@@ -267,6 +304,8 @@ class Workflow:
                         raise WorkflowError("静态检查阻断，刷新修订号后再提交 " +
                                             json.dumps(checks["issues"], ensure_ascii=False))
                     item["checks"] = checks
+                if cite is not None:
+                    item["citations"] = citations
                 if current == "data_validation":
                     approval.assertions(files, state)
                     if "results.json" not in files:
@@ -301,6 +340,7 @@ class Workflow:
                 record = approval.decision(state, stage, version, actor, note)
                 details["decision"] = record
                 if action == "reject":
+                    item.pop("citations", None)
                     item.pop("result_binding", None)
                     item["status"] = state["status"] = "REJECTED"
                 else:

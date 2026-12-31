@@ -1,0 +1,13 @@
+{
+  "scope": "fictional", "version": 1, "status": "pending", "domain": "ads", "dialect": "hive",
+  "cutoff": "2026-01-03T23:59:59Z",
+  "comparison": "exact", "tolerance": 0,
+  "checks": {
+    "impression_count": 1, "click_count": 2, "invalid_click_count": 0,
+    "conversion_count": 1, "weight_ppm": 1000000, "unattributed": 0,
+    "ctr": "2", "cvr": "1/2", "budget_micros": 5000000,
+    "charge_micros": 1000000, "refund_micros": 200000, "reversal_micros": 800000,
+    "spend_micros": 0, "day1": 1000000, "day2": -200000, "day3": -800000,
+    "retry_count": 4, "unknown": 0, "orphan": 0
+  }
+}

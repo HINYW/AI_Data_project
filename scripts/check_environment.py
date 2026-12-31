@@ -6,8 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__:
+    from .enterprise_guard import AD_FILES, read_ad_file
+else:
+    from enterprise_guard import AD_FILES, read_ad_file
+
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    *AD_FILES, "scripts/ad_replay.py", "tests/test_ad_platform.py", "tests/test_role_knowledge.py",
     "Start-Windows.cmd", "scripts/bootstrap.py", ".codex/hooks.json",
     *(f"tests/test_{name}.py" for name in (
         "framework", "handoff", "knowledge", "roles", "validators", "workflow", "phase2_review")),
@@ -110,6 +116,8 @@ def project_errors(root):
             path = check_path(root / name, boundary=root)
             if name == CATALOG:
                 read_public_catalog(root)
+            if name in AD_FILES:
+                read_ad_file(root, name)
             if not path.read_text(encoding="utf-8").strip():
                 errors.append(f"空文件 {name}")
         except (OSError, ValueError):

@@ -30,7 +30,7 @@ def main():
         for name in ("test_handoff", "test_framework", "test_roles", "test_knowledge",
                      "test_workflow", "test_validators", "test_e2e", "test_agent_demo",
                      "test_enterprise_guard", "test_personal", "test_phase2_review", "test_word_roots",
-                     "test_sql_contracts"):
+                     "test_sql_contracts", "test_ad_platform", "test_role_knowledge"):
             if not (ROOT / "tests" / (name + ".py")).is_file():
                 print(f"缺少测试文件 {name}.py，请检查项目是否完整。")
                 return 1

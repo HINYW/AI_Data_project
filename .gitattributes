@@ -11,3 +11,13 @@ knowledge/enterprise export-ignore
 knowledge/enterprise/** export-ignore
 knowledge/personal export-ignore
 knowledge/personal/** export-ignore
+examples/ad_platform/** export-ignore
+examples/ad_platform/dictionary.json -export-ignore
+examples/ad_platform/expected.json -export-ignore
+examples/ad_platform/input.json -export-ignore
+examples/ad_platform/lineage.json -export-ignore
+examples/ad_platform/metrics.json -export-ignore
+examples/ad_platform/README.md -export-ignore
+examples/ad_platform/reuse.md -export-ignore
+examples/ad_platform/sources.json -export-ignore
+examples/ad_platform/validation.md -export-ignore

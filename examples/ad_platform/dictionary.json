@@ -1,0 +1,157 @@
+{
+  "scope": "fictional",
+  "version": 1,
+  "status": "pending",
+  "domain": "ads",
+  "dialect": "hive",
+  "timezone": "UTC",
+  "constraints": "各表仅描述离线逻辑模型。含 dt 的键为分区粒度，其余键全期唯一，含 dt 时除去 dt 即分区内键。空广告位单列为未知。",
+  "tables": {
+    "dim_ad_campaign_df": {
+      "grain": "计划日末快照",
+      "key": [ "account_id", "campaign_id", "dt" ],
+      "partition": "dt",
+      "calendar": "快照日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "campaign_id", "type": "STRING", "nullable": false, "description": "投放计划" },
+        { "name": "valid_from", "type": "TIMESTAMP", "nullable": false, "description": "生效时刻含" },
+        { "name": "valid_to", "type": "TIMESTAMP", "nullable": false, "description": "失效时刻不含" },
+        { "name": "campaign_status", "type": "STRING", "nullable": false, "description": "计划状态" },
+        { "name": "budget_micros", "type": "BIGINT", "nullable": false, "description": "计划版本额度微单位" },
+        { "name": "currency_code", "type": "STRING", "nullable": false, "description": "原币" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "快照日" }
+      ]
+    },
+    "dim_ad_creative_df": {
+      "grain": "创意日末快照",
+      "key": [ "account_id", "creative_id", "dt" ],
+      "partition": "dt",
+      "calendar": "快照日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "creative_id", "type": "STRING", "nullable": false, "description": "创意键（限本例）" },
+        { "name": "valid_from", "type": "TIMESTAMP", "nullable": false, "description": "生效时刻含" },
+        { "name": "valid_to", "type": "TIMESTAMP", "nullable": false, "description": "失效时刻不含" },
+        { "name": "creative_status", "type": "STRING", "nullable": false, "description": "创意状态" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "快照日" }
+      ]
+    },
+    "dwd_ad_impression_di": {
+      "grain": "去重曝光",
+      "key": [ "account_id", "impression_id" ],
+      "partition": "dt",
+      "calendar": "发生日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "impression_id", "type": "STRING", "nullable": false, "description": "曝光引用" },
+        { "name": "event_time", "type": "TIMESTAMP", "nullable": false, "description": "事件或记账时刻" },
+        { "name": "campaign_id", "type": "STRING", "nullable": false, "description": "投放计划" },
+        { "name": "creative_id", "type": "STRING", "nullable": false, "description": "创意键（限本例）" },
+        { "name": "media_id", "type": "STRING", "nullable": false, "description": "媒体" },
+        { "name": "placement_id", "type": "STRING", "nullable": true, "description": "广告位" },
+        { "name": "quality", "type": "STRING", "nullable": false, "description": "流量裁定" },
+        { "name": "quality_version", "type": "STRING", "nullable": false, "description": "裁定版本" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "发生日" }
+      ]
+    },
+    "dwd_ad_click_di": {
+      "grain": "去重点击",
+      "key": [ "account_id", "click_id" ],
+      "partition": "dt",
+      "calendar": "发生日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "click_id", "type": "STRING", "nullable": false, "description": "点击键" },
+        { "name": "impression_id", "type": "STRING", "nullable": true, "description": "曝光引用" },
+        { "name": "event_time", "type": "TIMESTAMP", "nullable": false, "description": "事件或记账时刻" },
+        { "name": "campaign_id", "type": "STRING", "nullable": false, "description": "投放计划" },
+        { "name": "creative_id", "type": "STRING", "nullable": false, "description": "创意键（限本例）" },
+        { "name": "media_id", "type": "STRING", "nullable": false, "description": "媒体" },
+        { "name": "placement_id", "type": "STRING", "nullable": true, "description": "广告位" },
+        { "name": "quality", "type": "STRING", "nullable": false, "description": "流量裁定" },
+        { "name": "quality_version", "type": "STRING", "nullable": false, "description": "裁定版本" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "发生日" }
+      ]
+    },
+    "dwd_ad_conversion_di": {
+      "grain": "截止时最新行动",
+      "key": [ "account_id", "conversion_id" ],
+      "partition": "dt",
+      "calendar": "发生日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "conversion_id", "type": "STRING", "nullable": false, "description": "行动键" },
+        { "name": "revision", "type": "BIGINT", "nullable": false, "description": "转化修订序号" },
+        { "name": "event_time", "type": "TIMESTAMP", "nullable": false, "description": "事件或记账时刻" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "发生日" }
+      ]
+    },
+    "dwd_ad_attribution_di": {
+      "grain": "一次转化分配到一个点击触点",
+      "key": [ "account_id", "conversion_id", "revision", "rule", "touch_id" ],
+      "partition": "dt",
+      "calendar": "对应转化日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "conversion_id", "type": "STRING", "nullable": false, "description": "行动键" },
+        { "name": "revision", "type": "BIGINT", "nullable": false, "description": "转化修订序号" },
+        { "name": "rule", "type": "STRING", "nullable": false, "description": "分配规则版本" },
+        { "name": "touch_id", "type": "STRING", "nullable": false, "description": "点击触点键" },
+        { "name": "weight_ppm", "type": "BIGINT", "nullable": false, "description": "分配量百万分数" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "对应转化日" }
+      ]
+    },
+    "dwd_ad_billing_di": {
+      "grain": "独立账务动作",
+      "key": [ "account_id", "action_id" ],
+      "partition": "dt",
+      "calendar": "账务日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "action_id", "type": "STRING", "nullable": false, "description": "动作流水号" },
+        { "name": "action", "type": "STRING", "nullable": false, "description": "动作类型" },
+        { "name": "original", "type": "STRING", "nullable": true, "description": "原扣费号" },
+        { "name": "event_time", "type": "TIMESTAMP", "nullable": false, "description": "事件或记账时刻" },
+        { "name": "currency_code", "type": "STRING", "nullable": false, "description": "原币" },
+        { "name": "action_micros", "type": "BIGINT", "nullable": false, "description": "原币正向绝对量微单位" },
+        { "name": "unit", "type": "STRING", "nullable": false, "description": "原币计量单位" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "账务日" }
+      ]
+    },
+    "dws_ad_creative_di": {
+      "grain": "每日计划创意媒体广告位效果分量",
+      "key": [ "account_id", "campaign_id", "creative_id", "media_id", "placement_id", "dt" ],
+      "partition": "dt",
+      "calendar": "事件日或点击触点日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "campaign_id", "type": "STRING", "nullable": false, "description": "投放计划" },
+        { "name": "creative_id", "type": "STRING", "nullable": false, "description": "创意键（限本例）" },
+        { "name": "media_id", "type": "STRING", "nullable": false, "description": "媒体" },
+        { "name": "placement_id", "type": "STRING", "nullable": true, "description": "广告位" },
+        { "name": "impression_count", "type": "BIGINT", "nullable": false, "description": "有效曝光次数" },
+        { "name": "click_count", "type": "BIGINT", "nullable": false, "description": "有效点击次数" },
+        { "name": "invalid_click_count", "type": "BIGINT", "nullable": false, "description": "无效点击次数" },
+        { "name": "weight_ppm", "type": "BIGINT", "nullable": false, "description": "分配量百万分数" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "事件日或点击触点日" }
+      ]
+    },
+    "ads_ad_performance_di": {
+      "grain": "每日计划创意效果分量",
+      "key": [ "account_id", "campaign_id", "creative_id", "dt" ],
+      "partition": "dt",
+      "calendar": "事件日或点击触点日",
+      "columns": [
+        { "name": "account_id", "type": "STRING", "nullable": false, "description": "账户与键的作用域" },
+        { "name": "campaign_id", "type": "STRING", "nullable": false, "description": "投放计划" },
+        { "name": "creative_id", "type": "STRING", "nullable": false, "description": "创意键（限本例）" },
+        { "name": "impression_count", "type": "BIGINT", "nullable": false, "description": "有效曝光次数" },
+        { "name": "click_count", "type": "BIGINT", "nullable": false, "description": "有效点击次数" },
+        { "name": "invalid_click_count", "type": "BIGINT", "nullable": false, "description": "无效点击次数" },
+        { "name": "weight_ppm", "type": "BIGINT", "nullable": false, "description": "分配量百万分数" },
+        { "name": "dt", "type": "STRING", "nullable": false, "description": "事件日或点击触点日" }
+      ]
+    }
+  }
+}

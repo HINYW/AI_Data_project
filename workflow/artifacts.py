@@ -62,7 +62,7 @@ def save(folder, files):
     return manifest(files)
 
 
-def rules(root, state, stages, *, vocabularies=None, hold=None):
+def rules(root, state, stages, *, vocabularies=None, hold=None, personal_keys=None):
     entries, _ = read_catalog(root)
     resolve_dialect(root, state["dialect"], state["demo"])
     personal = None
@@ -91,6 +91,8 @@ def rules(root, state, stages, *, vocabularies=None, hold=None):
             from scripts.personal_knowledge import binding
             bound = {}
             summary, missing = binding(personal, state, role, bound=bound)
+            if personal_keys is not None and spec["id"] == state["current_stage"]:
+                personal_keys.extend(sorted(bound))
             if spec["id"] in {"model_design", "model_development"}:
                 from validators.word_roots import select as select_roots
                 vocabulary = select_roots(bound)
@@ -110,6 +112,37 @@ def rules(root, state, stages, *, vocabularies=None, hold=None):
             material[f"catalog/{e['id']}"] = json.dumps(e, sort_keys=True).encode()
         result[spec["id"]] = material
     return result
+
+
+def reference_options(state, spec, material, personal_keys, *, match=None):
+    """从同次规则核对结果生成本轮引用码。个人原始摘要只在锁内匹配。"""
+    stage = spec["id"]
+    run = state["stages"][stage]["run"]
+    context = [state["id"], stage, run, spec["role"], state["domain"], state["dialect"]]
+    options = []
+
+    def code(scope, key):
+        return digest(json.dumps([*context, scope, key], ensure_ascii=True).encode())
+
+    if match is not None:
+        ensure(match in personal_keys, "该版本不是本轮已绑定的有效个人依据")
+        return [dict(scope="personal", code=code("personal", match))]
+    for name, raw in sorted(material.items()):
+        if name.startswith("catalog/"):
+            entry = json.loads(raw)
+            ref = {k: entry[k] for k in ("id", "scope", "version", "source")}
+            content = material[f"knowledge/{entry['id']}@{entry['version']}"]
+            options.append(dict(**ref, code=code(entry["scope"], [digest(raw), digest(content)])))
+    options.extend(dict(scope="personal", code=code("personal", key)) for key in personal_keys)
+    return options
+
+
+def cited(options, codes):
+    ensure(isinstance(codes, (list, tuple)) and codes and all(isinstance(c, str) for c in codes)
+           and len(codes) == len(set(codes)), "引用码不能为空或重复")
+    indexed = {r["code"]: r for r in options}
+    ensure(set(codes) <= indexed.keys(), "引用不属于本轮角色和有效规则版本")
+    return [indexed[c] for c in sorted(codes)]
 
 
 def json_file(files, name):

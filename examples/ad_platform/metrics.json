@@ -1,0 +1,170 @@
+{
+  "scope": "fictional",
+  "version": 1,
+  "status": "pending",
+  "domain": "ads",
+  "dialect": "hive",
+  "notation": "@ 引用本字典指标。状态样例仅指虚构复算，其余均停算。源列与公共控制列详见 lineage.json。",
+  "precision": "金额为整数微单位，百万微单位等于一个原币单位。比值保留分数，零分母空值加原因。缺来源不填零。",
+  "axes": {
+    "效果日": "按 UTC 发生日、账户、计划、创意，q1 质量，r1 点击归因按触点日，事件键各自去重，跨组先加分量再算比值",
+    "账务日": "按账户、UTC 记账日、币种、动作键去重。按原单校验上限。仅为广告主侧样例",
+    "对齐日": "须核对费用归属、时间和单币种后方可对齐效果"
+  },
+  "metrics": {
+    "request_count": {
+      "unit": "请求次",
+      "grain": "请求日×媒体",
+      "rule": "去重请求键",
+      "status": "缺请求与机会源",
+      "sources": []
+    },
+    "impression_count": {
+      "unit": "曝光次",
+      "grain": "效果日",
+      "rule": "计有效曝光",
+      "status": "样例",
+      "sources": [ "ads_ad_performance_di.impression_count" ]
+    },
+    "click_count": {
+      "unit": "点击次",
+      "grain": "效果日",
+      "rule": "计有效点击",
+      "status": "样例",
+      "sources": [ "ads_ad_performance_di.click_count" ]
+    },
+    "conversion_count": {
+      "unit": "行动次",
+      "grain": "行动日×账户",
+      "rule": "每个行动取最新修订一次",
+      "status": "样例",
+      "sources": [ "dwd_ad_conversion_di.conversion_id", "dwd_ad_conversion_di.revision", "dwd_ad_conversion_di.dt" ]
+    },
+    "invalid_click_count": {
+      "unit": "点击次",
+      "grain": "效果日",
+      "rule": "只计 invalid",
+      "status": "样例",
+      "sources": [ "ads_ad_performance_di.invalid_click_count" ]
+    },
+    "budget_micros": {
+      "unit": "微单位",
+      "grain": "计划×快照日×币种",
+      "rule": "期末版本额度，不跨日累加",
+      "status": "样例",
+      "sources": [ "dim_ad_campaign_df.budget_micros", "dim_ad_campaign_df.currency_code", "dim_ad_campaign_df.dt" ]
+    },
+    "charge_micros": {
+      "unit": "微单位",
+      "grain": "账务日",
+      "rule": "只加 charge 原值",
+      "status": "样例",
+      "sources": [ "dwd_ad_billing_di.action_id", "dwd_ad_billing_di.action", "dwd_ad_billing_di.action_micros" ]
+    },
+    "refund_micros": {
+      "unit": "微单位",
+      "grain": "账务日",
+      "rule": "只加 refund 原值",
+      "status": "样例",
+      "sources": [ "dwd_ad_billing_di.action_id", "dwd_ad_billing_di.action", "dwd_ad_billing_di.action_micros", "dwd_ad_billing_di.original" ]
+    },
+    "reversal_micros": {
+      "unit": "微单位",
+      "grain": "账务日",
+      "rule": "只加 reversal 原值",
+      "status": "样例",
+      "sources": [ "dwd_ad_billing_di.action_id", "dwd_ad_billing_di.action", "dwd_ad_billing_di.action_micros", "dwd_ad_billing_di.original" ]
+    },
+    "spend_micros": {
+      "unit": "微单位",
+      "grain": "账务日",
+      "rule": "毛扣费减退款减冲正，不含冻结释放",
+      "status": "样例",
+      "sources": [ "@charge_micros", "@refund_micros", "@reversal_micros" ]
+    },
+    "revenue_micros": {
+      "unit": "微单位",
+      "grain": "平台×确认日×币种",
+      "rule": "按收入确认凭据汇总",
+      "status": "缺收入确认凭据",
+      "sources": []
+    },
+    "settlement_micros": {
+      "unit": "微单位",
+      "grain": "媒体×账期×币种",
+      "rule": "汇总实结与调整",
+      "status": "缺独立结算单",
+      "sources": []
+    },
+    "ctr": {
+      "unit": "比值",
+      "grain": "效果日",
+      "rule": "有效点击 / 有效曝光",
+      "status": "样例",
+      "sources": [ "@click_count", "@impression_count" ]
+    },
+    "cvr": {
+      "unit": "比值",
+      "grain": "效果日",
+      "rule": "点击分配百万分数 / (1000000 × 有效点击)，未关窗标暂估",
+      "status": "样例",
+      "sources": [ "ads_ad_performance_di.weight_ppm", "@click_count" ]
+    },
+    "cpm": {
+      "unit": "原币每千次",
+      "grain": "对齐日",
+      "rule": "净消耗换原币 × 1000 / 有效曝光",
+      "status": "缺费用同粒度归属",
+      "sources": [ "@spend_micros", "@impression_count" ]
+    },
+    "cpc": {
+      "unit": "原币每次",
+      "grain": "对齐日",
+      "rule": "净消耗换原币 / 有效点击",
+      "status": "缺费用同粒度归属",
+      "sources": [ "@spend_micros", "@click_count" ]
+    },
+    "cpa": {
+      "unit": "原币每次",
+      "grain": "对齐日",
+      "rule": "净消耗换原币 / 可归属行动量",
+      "status": "缺费用同粒度归属",
+      "sources": [ "@spend_micros", "ads_ad_performance_di.weight_ppm" ]
+    },
+    "ecpm": {
+      "unit": "原币每千次",
+      "grain": "媒体收益日",
+      "rule": "媒体收益 × 1000 / 可计收益曝光",
+      "status": "缺媒体收益与可计范围",
+      "sources": []
+    },
+    "roas": {
+      "unit": "比值",
+      "grain": "广告主同期",
+      "rule": "归因业务价值 / 广告支出",
+      "status": "缺归因价值及支出对应关系",
+      "sources": [ "@spend_micros" ]
+    },
+    "roi": {
+      "unit": "比值",
+      "grain": "投资主体同期",
+      "rule": "同口径净收益 / 总投入",
+      "status": "缺完整成本与利润定义",
+      "sources": []
+    },
+    "fill_rate": {
+      "unit": "比值",
+      "grain": "机会日×媒体",
+      "rule": "已填充机会 / 合格机会",
+      "status": "缺机会与填充条件",
+      "sources": []
+    },
+    "budget_usage_rate": {
+      "unit": "比值",
+      "grain": "预算周期",
+      "rule": "可计消耗 / 适用预算",
+      "status": "缺预算周期、共享及调额依据",
+      "sources": [ "@budget_micros", "@spend_micros" ]
+    }
+  }
+}
