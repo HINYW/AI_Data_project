@@ -60,6 +60,7 @@ FILES = (
         "baseline/simulation.json",
     )),
     "docs/V1使用手册.md", "docs/V1离线验收.md",
+    "docs/V1.2使用手册.md", "docs/V1.2离线验收.md",
     "docs/开发方案.md", "docs/开发进度.md", "docs/提示词手册.md",
     "docs/环境搭建指南.md", "docs/跨平台迁移指南.md", "docs/技术决策记录.md",
     "docs/项目交接说明.md", "docs/第一阶段架构评审.md",

@@ -2,6 +2,14 @@
 
 主会话负责汇总和记录用户决定。引擎负责一个需求的本地文件、交接顺序、审批及版本检查。全程离线，不调用模型、不连接数据库。模型执行、人工确认和数据库权限仍各自独立。
 
+## 受控需求交接与恢复
+
+1. 经授权在原机停写，确认无运行中的提交或审批，再按整份需求备份原始输入、全部 run、历史事件、`history/blobs`、状态及已有回执。单独受控保留同批版本和完整性清单，禁止把备份混入项目交付。
+2. 在空的受控目标恢复同版程序及完整需求，先比对实际文件、事件序列和每个快照摘要。用 `python -B -m workflow.cli history 编号` 做只读核对，只向外提供获准的摘要。不得把完整输出写进共享日志。只读阶段不用 `status`，它可能修复缓存或记录失效。
+3. 逐一比对原引擎、修订号、每阶段版本与审批绑定、当轮目录、引用和待结果计划。缺文件、历史不连续或证据错配时停止，在另一空副本从核实过的备份复原。不删除锁，不修改已审原件，不从缓存或示例反建审批。
+4. 仅在恢复核实且用户明确授权继续后，主会话查询 `status 编号 --full`，用最新修订和当轮目录交接。规则变动先处理失效，已批版本变更须明确返工。若修订不符，重新核对历史，禁止盲目重复决定。
+5. `WAITING_RESULT` 只表示等待同版实测。依次核脚本、批次、截止、证据范围与断言，不得把演练值填入现有需求。离线候选的[两项等待记录](../docs/V1.2离线验收.md)均不具备业务放行依据。
+
 ## V1.2 第七阶段 · 虚构广告日报
 
 仅在获准新建时用 `python -B -m workflow.cli create-ad-demo DEMO-ADS-新编号`，将“新编号”替换为未使用的大写字母或数字。已有演练按原编号接续。此命令固定生成 brief.md，使用 Hive、D 为 2026-01-01，保留演练标记和空正式业务域。不能传入自选源、订单词根、个人依赖或正式业务域。旧订单仍用原命令。
@@ -57,13 +65,13 @@ contract 仅用于本次演练设计。示例清单、状态与回传格式写�
 
 ## 先试一次暂停与恢复
 
-在项目根目录运行，macOS 使用下方命令，Windows PowerShell 将 .venv/bin/python 换为 .\.venv\Scripts\python.exe。DEMO-005 是新建的隔离演练编号。若已存在，改用新编号。不要覆盖旧版脚本生成的 DEMO-001。
+在项目根目录运行，macOS 使用下方命令，Windows PowerShell 将 .venv/bin/python 换为 .\.venv\Scripts\python.exe。DEMO-005 是新建的隔离演练编号。若已存在，改用新编号。不要覆盖旧版脚本生成的 DEMO-001。仅限获准的临时副本。下例假设从零开始且没有其他写者，每次写前用 `status DEMO-005 --full` 确认实际修订号，若与示例不同则先核对历史。
 
 ```bash
 .venv/bin/python -m workflow.cli create DEMO-005 --demo --title "订单演练" --source examples/order_payment/README.md --partition 2026-01-15
-.venv/bin/python -m workflow.cli start DEMO-005 --actor analyst
-.venv/bin/python -m workflow.cli pause DEMO-005 --note "等待口径确认"
-.venv/bin/python -m workflow.cli resume DEMO-005
+.venv/bin/python -m workflow.cli start DEMO-005 --actor analyst --revision 1
+.venv/bin/python -m workflow.cli pause DEMO-005 --note "等待口径确认" --revision 2
+.venv/bin/python -m workflow.cli resume DEMO-005 --revision 3
 .venv/bin/python -m workflow.cli status DEMO-005 --full
 .venv/bin/python -m workflow.cli history DEMO-005
 ```
@@ -87,7 +95,7 @@ contract 仅用于本次演练设计。示例清单、状态与回传格式写�
 | quality_review | review.md | issues.json |
 | data_validation | validation.md | checks.sql、assertions.json，收到执行证据后另交 results.json |
 
-下面是各自独立的命令示例。批准与驳回二选一，示例文字不构成任何授权。--revision 是可选的并发保护，使用 status 返回的当前值。建议主会话每次写操作都携带该参数。
+下面是各自独立的命令示例。批准与驳回二选一，示例文字不构成任何授权。CLI 支持并发保护。示例省略的参数在主会话操作时须补齐，每次写操作均携带最新的 --revision、当前阶段和适用版本。
 
 ```bash
 .venv/bin/python -m workflow.cli submit DEMO-005 --stage requirement_analysis

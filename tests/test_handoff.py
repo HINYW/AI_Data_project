@@ -48,6 +48,21 @@ class HandoffTests(unittest.TestCase):
         (self.root / "docs/开发进度.md").write_bytes(b"\xff")
         self.assertEqual(len(check.project_errors(self.root)), 2)
 
+    def test_v12_handoff_allowlist(self):
+        names = ("docs/V1.2使用手册.md", "docs/V1.2离线验收.md")
+        for name in names:
+            self.assertEqual(check.FILES.count(name), 1)
+            self.assertEqual((self.root / name).read_bytes(), (check.ROOT / name).read_bytes())
+        # 同目录的未登记文件不得被复制到交接副本。
+        (self.root / "docs/fixture-only.local.md").write_text("fixture", encoding="utf-8")
+        dest = self.root.parent / "public"
+        copy_public(self.root, dest)
+        self.assertEqual({p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()},
+                         set(check.FILES))
+        for name in names:
+            (dest / name).unlink()
+        self.assertEqual(len(check.project_errors(dest)), 2)
+
     def test_links_and_python_requirement(self):
         metadata = tomllib.loads((self.root / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(metadata["project"]["requires-python"], ">=3.11")
