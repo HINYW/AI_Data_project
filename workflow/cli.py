@@ -8,6 +8,10 @@ from .engine import Workflow
 def main(argv=None):
     parser = SafeParser(description="AI 数仓离线工作流，不连接数据库")
     sub = parser.add_subparsers(dest="action", required=True)
+    ad = sub.add_parser("create-ad-demo", help="固定虚构广告日报，开放 Hive 需求分析及审批后的模型设计")
+    ad.add_argument("name", metavar="DEMO-ADS-ID")
+    ad.set_defaults(action="create", title="虚构投放效果与消耗日报", source=None,
+                    partition="2026-01-01", dialect="hive", demo=True, ad_demo=True)
     for action in ("create", "status", "start", "submit", "approve", "reject", "pause",
                    "resume", "fail", "rework", "rebind", "archive", "history", "references"):
         cmd = sub.add_parser(action)

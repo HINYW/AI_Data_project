@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from check_environment import ROOT, venv_python
+from check_environment import ROOT, short_temp_parent, venv_python
 from setup import main as setup
 
 
@@ -13,6 +13,12 @@ def main():
     sys.stdout.flush()
     python = venv_python(ROOT, os.name == "nt")
     env = dict(os.environ, PYTHONUTF8="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
+    if os.name == "nt":
+        import tempfile
+        parent = short_temp_parent(tempfile.gettempdir(), ROOT / ".venv", True)
+        if parent:
+            print("Windows 临时目录过长，仅本轮子进程使用项目虚拟环境内的临时目录。")
+            env.update(TEMP=str(parent), TMP=str(parent), TMPDIR=str(parent))
 
     def run(*args):
         subprocess.run([str(python), "-X", "utf8", *args], cwd=ROOT, env=env, check=True)
@@ -30,7 +36,7 @@ def main():
         for name in ("test_handoff", "test_framework", "test_roles", "test_knowledge",
                      "test_workflow", "test_validators", "test_e2e", "test_agent_demo",
                      "test_enterprise_guard", "test_personal", "test_phase2_review", "test_word_roots",
-                     "test_sql_contracts", "test_ad_platform", "test_role_knowledge"):
+                     "test_sql_contracts", "test_ad_platform", "test_ad_phase7", "test_role_knowledge"):
             if not (ROOT / "tests" / (name + ".py")).is_file():
                 print(f"缺少测试文件 {name}.py，请检查项目是否完整。")
                 return 1

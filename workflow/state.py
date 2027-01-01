@@ -1,4 +1,5 @@
 """单需求互斥写入。原子提交的事件是恢复依据，state.json 是可重建副本。"""
+import hashlib
 import json
 import os
 import tempfile
@@ -64,7 +65,27 @@ def encode(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
 
 
+def _check_ad_event(folder, state, action, details):
+    """广告送审记录必须能从快照恢复，决定的版本号必须是 JSON 整数。"""
+    if action in {"approve", "reject"}:
+        decision = details["decision"]
+        ensure(type(decision["version"]) is int
+               and decision["version"] == state["stages"][details["stage"]]["version"],
+               "演练决定的版本必须为当前整数版本")
+    if action == "submit":
+        from scripts.enterprise_guard import check_path
+        item = state["stages"][details["stage"]]
+        # 在生成修订号前核验最终事件引用，包含启动时已写入、送审时不会重新保存的依据。
+        for digest in {v for group in ("inputs", "rules", "files") for v in item[group].values()}:
+            ensure(isinstance(digest, str) and len(digest) == 64 and not set(digest) - set("0123456789abcdef"),
+                   "演练快照摘要格式异常")
+            blob = check_path(folder / "history/blobs" / digest, boundary=folder)
+            ensure(hashlib.sha256(blob.read_bytes()).hexdigest() == digest, "演练送审快照损坏")
+
+
 def commit(folder, state, action, *, checked_day=None, **details):
+    if state.get("ad_demo"):
+        _check_ad_event(folder, state, action, details)
     # 逻辑提交时刻只取一次。先核对知识有效日，再生成修订和归档记录。
     timestamp = now()
     if checked_day is not None:

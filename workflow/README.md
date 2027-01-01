@@ -2,6 +2,59 @@
 
 主会话负责汇总和记录用户决定。引擎负责一个需求的本地文件、交接顺序、审批及版本检查。全程离线，不调用模型、不连接数据库。模型执行、人工确认和数据库权限仍各自独立。
 
+## V1.2 第七阶段 · 虚构广告日报
+
+仅在获准新建时用 `python -B -m workflow.cli create-ad-demo DEMO-ADS-新编号`，将“新编号”替换为未使用的大写字母或数字。已有演练按原编号接续。此命令固定生成 brief.md，使用 Hive、D 为 2026-01-01，保留演练标记和空正式业务域。不能传入自选源、订单词根、个人依赖或正式业务域。旧订单仍用原命令。
+
+主会话先查 `status 编号 --full`。按最新修订号和 requirement_analysis 阶段，以 requirement-analyst 启动。再查 status 和 references，将本轮目录、原始输入、项目安全约定及三份固定广告材料交给分析角色。虚构来源的引用码绑定本轮、角色、路径和文件摘要。没有固定答案、私有知识或已审业务规则。文件缺失或摘要不符时停止，恢复核验过的版本。
+
+只接收分析模板和四个附件。主会话核对实际使用依据后，以当前阶段、修订号及逐条 `--cite` 送审。关键问题待用户确认时停止在分析阶段。需要更改已交付内容时先按下文返工。
+
+### 广告模型设计
+
+用户明确批准对应分析版本、授权设计后，由主会话核对当前修订及分析快照，按 model_design 和 model-designer 启动。只传递已审分析、固定输入和本轮 references。设计须核对并引用固定的 sources.json、reuse.md、dictionary.json 和 lineage.json，另按实际使用记录项目约定。不要传递分析阶段的引用码、手算预期或个人知识。
+
+本轮只接收 design.md、schema.sql、dictionary.json、lineage.json 和 reuse.md。设计 v2 起，[广告演练检查](ad_design.py)在共用静态检查上核对九个 ORC 目标、业务键、粒度、日期角色、列序、类型、可空性及来源集合。点击、转化、归因必须在 dt 前保留非空 arrived，两级效果汇总各四个分量可空。以固定材料约束命名，仅在内存中向共用静态检查器提供本例可用词根，不从提交内容登记新词根。设计输出及样例均不能批准正式命名规则。
+
+两份 JSON 的 version 须为本轮设计版本整数。字典 grain 和关键转换采用本演练约定的固定表述，见 GRAINS、FIELD_RULES 和 BRIDGE_RULE。仅改写这些受控表述也会触发拦截，补充解释写入设计正文。血缘的 contract 按本轮需求、分析 run、设计 run 核实，限定三个 UTC 截止、可比较日期、单表单日单元键、归因窗口、证据字段、四类结果键及资金零容差。返工后重新生成本轮声明和引用，不能直接沿用旧版。原版历史仅供追溯。
+
+contract 仅用于本次演练设计。示例清单、状态与回传格式写在设计正文，不能作为第六份附件、实测结果或授权。四类结果分别为效果、行动、预算和账户币种资金。资金独立汇总，不新增物理表。运行空间、逐单元授权、发布、跨截止结果绑定和授权回补留待后续实现。仍按原工作流限制单日分区及同批覆盖。
+
+送审及审批均复核上游、附件和静态规则。送审事件落盘前及审批时核实本轮输入、规则与交付的快照原件。审批和驳回仅接受对应整数版本。分析变更从分析起失效，设计规则或冻结交付变更从设计起失效。status 可能仍显示快照损坏前的历史决定，不能用作快照完整性证明。发现损坏的快照或固定材料时先停止，按原摘要恢复。设计仍需人工复核业务语义、粒度、复用、空值和回补。
+
+### 广告模型开发
+
+获得用户对具体设计版本的批准和开发授权后，按最新修订以 model_development、model-developer 启动。先核对两阶段审批、原始快照和设计复算报告，再向角色提供当前目录和本轮 references。开发角色核实并引用固定虚构来源 sources.json、dictionary.json、lineage.json、input.json 和实际使用的项目约定。不得传递固定答案、个人知识、旧轮引用码或正式凭据。开发未获批准前不能启动质检。
+
+开发目录只接收以下 18 份文件，均为离线草稿。
+
+- 九张已审目标各一份同名 SQL 模板，每份仅有一条单日静态分区覆盖语句。建表定义沿用已审 schema.sql，init.sql 只读预检七源。
+- diagnostics.sql 只读检查重发、冲突、历史解释、整组归因、资金链和覆盖范围。performance.sql、conversion.sql、budget.sql、billing.sql 独立查询四类结果。依赖的 dwd_ad_evidence_scope 是同版回执与异常状态的只读投影，DWS 另用表名核内部证据。缺接口或缺回执时不能假定完整。
+- implementation.md 记录上游版本、DDL 摘要、来源和交付边界。schedule.md 记录参数、依赖、证据字段、空值与重跑。manifest.json 是主会话用 [plan](ad_development.py) 从当前工作流状态及本轮 SQL 原始字节生成的静态预览。使用 workflow.state.encode 序列化。脚本或版本变化须重建，预览标识不可用于执行。
+
+预检按三个 UTC 截止分别展开 1、2、3 个业务日。每批次调用共用静态检查，将日期固定为该单元的已审日期，禁止动态分区、附加语句写入、错表和重复覆盖。按来源逐个核对排他截止、历史边界、证据运行和日期，并核对 SQL 列作用域和输出顺序。直接半连接等未能逐一识别物理来源时阻断。需要先在独立子查询中按要求筛选。静态检查不验证 Hive 实际执行计划、内容正确性、来源到齐、权限或结果，保留人工复核与实测要求。
+
+### 广告独立质检
+
+开发获批且取得质检授权后，使用 quality_review 与 quality-reviewer。主会话核实执行者未参与开发，交接已审三阶段原件及本轮 references。独立核对并引用 sources.json、metrics.json、dictionary.json、lineage.json、reuse.md 和实际使用的项目约定。禁用预期答案、开发引用码及私有资料。
+
+只交付 review.md 和 issues.json。除通用的 severity、status、evidence 外，每项填写 rule、location、impact、target、retest。target 指向最早需要返工的分析、设计或开发阶段 ID。尚有 open 的 block 时通用检查拒绝送审且不会保存交付。主会话核实报告后可用 fail 注明原因并封存两份草稿，待用户决定返工。无阻断才可按本轮实际引用送审。
+
+### 广告离线验证
+
+质检批准并取得验证授权后，以 data_validation、data-validator 启动。按当前 run 核对四项上游审批、快照与实际引用。固定虚构材料仅 sources.json、input.json 和 metrics.json。不得向角色提供预期答案或私有资料。
+
+首次提交仅含 validation.md、checks.sql 和 assertions.json。按本轮实际来源逐项给出引用码。查询只读七源九表。验证 v3 按 Hive 语法树核对每个物理读表节点的直接筛选条件。Q20 仅查 1 日 A/P/X 效果键，其他查询限定 1–3 日，所有 ODS 来源还须限定 arrived 严格小于 4 日零点。锚点分区为 2026-01-01，校验目标是最后排他截止 2026-01-04T00:00:00Z 的独立版本，前两截止只做 Python 参考计算。SQL 和断言摘要冻结，初稿另存快照。离线计划可交用户审阅，状态为 WAITING_RESULT。
+
+只有明确授权执行并取得同版脱敏实测后，才能按下文通用流程回传。直接取最新 result_binding 的全部字段，广告演练另按下列范围逐项核对。结果不能复用其他截止或脚本的值。等待结果时保留原引用，不能重新传 --cite。未执行不得生成 results.json、批准验证或归档。
+
+**验证 v3 的离线回传约定**
+
+- `development_manifest_sha256` 对应已审开发预览文件。`manifest_sha256` 是 [plan_scope](ad_validation.py) 的 UTF-8 紧凑 JSON 摘要，键排序，保留非 ASCII 字符。范围含本轮 run_id、space_id、证据版本、来源与规则、分析设计及脚本版本和 39 项 unit_plan。标识仅在此轮有效，尚无实际空间或执行清单。
+- 在完整绑定外只收 source、executed_at、actual、source_receipts、units、consumption。执行时间须带时区且不能早于截止。七源回执按输入 rows 下每个来源原始数组分别计算同格式摘要。actual 按全部断言精确比对。
+- 每项继承 unit_plan 的 name、dt、reads、渲染脚本摘要，附 run_id、space_id、cutoff、manifest_sha256、evidence_version、source_sha256、engine_version 和 SUCCESS 状态。units 另含 row_count、partition_keys_sha256，按日对照排序后的逻辑主键数组。consumption 另含 rows，按结果粒度键及各指标的分量、状态、原因、窗口、完整性和来源比对。空分区及零行结果均须逐日提交，拒绝范围缺失、重复、额外字段或类型不符。
+- 虚构样本的完整、错版和恢复回传只在临时副本测试。以上检查不能认证物理文件、来源声明或运行身份。真实结果还需独立核对引擎日志、完整分区内容及执行依据。
+
 ## 先试一次暂停与恢复
 
 在项目根目录运行，macOS 使用下方命令，Windows PowerShell 将 .venv/bin/python 换为 .\.venv\Scripts\python.exe。DEMO-005 是新建的隔离演练编号。若已存在，改用新编号。不要覆盖旧版脚本生成的 DEMO-001。

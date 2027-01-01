@@ -7,13 +7,14 @@ import sys
 from pathlib import Path
 
 if __package__:
-    from .enterprise_guard import AD_FILES, read_ad_file
+    from .enterprise_guard import AD_FILES, check_path, read_ad_file
 else:
-    from enterprise_guard import AD_FILES, read_ad_file
+    from enterprise_guard import AD_FILES, check_path, read_ad_file
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    *AD_FILES, "scripts/ad_replay.py", "tests/test_ad_platform.py", "tests/test_role_knowledge.py",
+    *AD_FILES, "scripts/ad_replay.py", "scripts/ad_phase7.py", "tests/test_ad_phase7.py",
+    "tests/test_ad_platform.py", "tests/test_role_knowledge.py",
     "Start-Windows.cmd", "scripts/bootstrap.py", ".codex/hooks.json",
     *(f"tests/test_{name}.py" for name in (
         "framework", "handoff", "knowledge", "roles", "validators", "workflow", "phase2_review")),
@@ -87,7 +88,10 @@ FILES = (
     )),
     "examples/sql_checks/schema.sql", "examples/sql_checks/payment.sql", "examples/sql_checks/checks.sql",
     "workflow/README.md", "workflow/__init__.py", "workflow/engine.py", "workflow/cli.py",
-    "workflow/state.py", "workflow/artifacts.py", "workflow/approval.py",
+    "workflow/state.py", "workflow/artifacts.py", "workflow/approval.py", "workflow/ad_design.py",
+    "workflow/ad_development.py",
+    "workflow/ad_review.py",
+    "workflow/ad_validation.py",
     "scripts/check_knowledge.py", "knowledge/README.md", "knowledge/catalog.toml",
     "knowledge/templates/entry.md", "knowledge/business/pending.md",
     "knowledge/dialects/hive.md", "knowledge/dialects/spark.md",
@@ -99,6 +103,20 @@ FILES = (
         "word_roots", "metadata", "metrics", "glossary", "models", "lineage",
     )),
 )
+
+
+def short_temp_parent(default, venv, windows):
+    """为 Windows 首次建档、临时需求目录及 64 字符快照名预留空间。"""
+    suffix = Path("ai-dw-e2e-XXXXXXXX/离线 订单演练/requirements/tmpXXXXXXXX/DEMO-E2E-001/history/blobs") / ("0" * 64)
+
+    def fits(base):
+        return len(str(Path(base) / suffix).encode("utf-16-le")) // 2 < 260
+
+    if not windows or fits(default):
+        return None
+    if venv and fits(venv):
+        return check_path(Path(venv))
+    raise ValueError("演练临时路径过长，请为当前进程设置较短的 TEMP 和 TMP 后重试")
 
 
 def venv_python(root, windows):

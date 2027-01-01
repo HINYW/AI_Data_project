@@ -17,6 +17,27 @@ from .state import WorkflowError, ensure
 ROOT = Path(__file__).resolve().parents[1]
 RESTARTABLE = {"CREATED", "REJECTED", "INVALIDATED", "FAILED"}
 FROZEN = {"PENDING_APPROVAL", "APPROVED"}
+AD_DELIVERIES = {
+    "input": {"brief.md"},
+    "requirement_analysis": {"requirements.md", "metrics.json", "dependencies.json", "mapping.md", "questions.md"},
+    "model_design": {"design.md", "schema.sql", "dictionary.json", "lineage.json", "reuse.md"},
+    "quality_review": {"review.md", "issues.json"},
+    "data_validation": {"validation.md", "checks.sql", "assertions.json", "results.json"},
+}
+
+
+def check_stage(files, state, rules, vocabulary):
+    if state.get("ad_demo") and state["current_stage"] == "model_development":
+        from .ad_development import check
+        return check(files, state, rules)
+    if state.get("ad_demo") and state["current_stage"] == "model_design":
+        from .ad_design import check
+        return check(files, state, rules)
+    report = artifact_checker.run(files, state, rules, vocabulary=vocabulary)
+    if state.get("ad_demo") and state["current_stage"] == "data_validation" and not report["blocked"]:
+        from .ad_validation import check_sources
+        check_sources(files["checks.sql"], state, rules)
+    return report
 
 
 class Workflow:
@@ -37,7 +58,13 @@ class Workflow:
         return folder
 
     def create(self, name, title, source, partition, *, dialect=None, domain="", demo=False,
-               personal=False, require_topic=None):
+               personal=False, require_topic=None, ad_demo=False):
+        if ad_demo:
+            ensure(name.startswith("DEMO-ADS-") and demo and not domain and not personal
+                   and not require_topic and dialect == "hive" and self.demo_files is None
+                   and source is None and partition == "2026-01-01", "仅支持固定虚构广告演练")
+        else:
+            ensure(not name.startswith("DEMO-ADS-"), "广告演练须使用 create-ad-demo")
         read_catalog(self.root)
         dialect = resolve_dialect(self.root, dialect, demo)
         if domain:
@@ -54,11 +81,15 @@ class Workflow:
                "演练必须使用 DEMO- 编号并与正式业务域隔离")
         with store.locked(self.base, name):
             ensure(not folder.exists(), "需求目录已存在，禁止覆盖")
-            source = Path(source)
-            ensure(source.is_file() and not source.is_symlink(), "请指定一个普通需求文件")
-            if self.demo_files is not None:
-                ensure(demo and source.name in self.demo_files["input"], "非法演练输入")
-            data = check_path(source).read_bytes()
+            if ad_demo:
+                source = Path("brief.md")
+                data = artifacts.AD_BRIEF
+            else:
+                source = Path(source)
+                ensure(source.is_file() and not source.is_symlink(), "请指定一个普通需求文件")
+                if self.demo_files is not None:
+                    ensure(demo and source.name in self.demo_files["input"], "非法演练输入")
+                data = check_path(source).read_bytes()
             ensure(data.strip(), "原始输入不能为空")
             ensure(source.name not in {".DS_Store", "Thumbs.db", "Desktop.ini"}, "无效输入")
             with tempfile.TemporaryDirectory(dir=self.base) as temp:
@@ -71,6 +102,8 @@ class Workflow:
                              stages={s: dict(status="CREATED", version=0) for s in self.order})
                 if personal:
                     state.update(personal=True, required_topics=required)
+                if ad_demo:
+                    state["ad_demo"] = True
                 state["initial_input"] = artifacts.save(draft, {source.name: data})
                 self._commit(draft, state, "create")
                 draft.rename(folder)
@@ -81,8 +114,15 @@ class Workflow:
         if self.demo_events is not None and state["demo"]:
             self.demo_events.setdefault(state["id"], []).append(artifacts.digest(raw))
 
-    def _capture(self, path, stage):
+    def _capture(self, path, stage, state):
         allowed = self.demo_files[stage] if self.demo_files is not None else None
+        if state.get("ad_demo"):
+            if stage == "model_development":
+                from .ad_development import DELIVERIES
+                allowed = DELIVERIES
+            else:
+                ensure(stage in AD_DELIVERIES, "广告演练交付阶段未知")
+                allowed = AD_DELIVERIES[stage]
         return artifacts.capture(path, allowed)
 
     def _work(self, folder, stage, item):
@@ -91,6 +131,13 @@ class Workflow:
         path = parent / item["run"]
         ensure(path.parent == parent and not path.is_symlink(), "版本路径异常")
         return path
+
+    @staticmethod
+    def _verify_ad_snapshot(folder, item):
+        for digest in {*item["inputs"].values(), *item["rules"].values(), *item["files"].values(),
+                       *item.get("plan_report", {}).values()}:
+            blob = check_path(folder / "history/blobs" / digest, boundary=folder)
+            ensure(artifacts.digest(blob.read_bytes()) == digest, "演练交付或依据快照损坏")
 
     def _invalidate(self, state, stage):
         start = self.order.index(stage)
@@ -116,12 +163,17 @@ class Workflow:
             if item["inputs"] != artifacts.manifest(inputs):
                 return stage, "原始输入已变更"
             if not artifacts.same_rules(item["rules"], rules[stage]):
-                return stage, "配置、知识或模板已变更"
+                if not (state.get("ad_demo") and stage in {"model_design", "model_development", "quality_review"}
+                        and item["status"] == "APPROVED"):
+                    return stage, "配置、知识或模板已变更"
+                from .ad_validation import compatible_upstream
+                if not compatible_upstream(stage, item["rules"], rules[stage]):
+                    return stage, "广告上游规则已变更"
             path = self._work(folder, stage, item)
             if not path.is_dir():
                 return stage, "工作目录缺失"
             if item["status"] in FROZEN | {"WAITING_RESULT"}:
-                current = artifacts.manifest(self._capture(path, stage))
+                current = artifacts.manifest(self._capture(path, stage, state))
                 if item["status"] == "WAITING_RESULT":
                     current = {k: current.get(k) for k in ("checks.sql", "assertions.json")}
                 if current != item["files"]:
@@ -142,6 +194,11 @@ class Workflow:
             if action == "history":
                 return [json.loads(p.read_bytes()) for p in store.records(folder)]
             state = store.load(folder)
+            if state.get("ad_demo"):
+                ensure(self.demo_files is None and state["id"] == name and name.startswith("DEMO-ADS-"),
+                       "广告演练不可与订单演练混用")
+                if action != "status":
+                    ensure(type(revision) is int and revision == state["revision"], "请核对广告演练修订号")
             # 旧版失败或驳回事件可能携带绑定。只清理当前视图，不回写历史事件。
             for entry in state["stages"].values():
                 if entry["status"] in RESTARTABLE:
@@ -149,7 +206,7 @@ class Workflow:
             if state["status"] == "ARCHIVED":
                 ensure(action == "status", "已归档，不能再流转")
                 return state
-            inputs = self._capture(folder / "00_input", "input") if (folder / "00_input").exists() else {}
+            inputs = self._capture(folder / "00_input", "input", state) if (folder / "00_input").exists() else {}
             vocabularies = {}
             # 固定顺序为需求锁、个人登记锁。交互式 rebind 不持有登记锁等待输入。
             protected = state.get("personal") and action in {"submit", "approve", "archive", "references"}
@@ -202,6 +259,22 @@ class Workflow:
             for key in self.order[:idx]:
                 prior = state["stages"][key]
                 ensure(prior["status"] == "APPROVED" and prior.get("approval"), "缺少上游审批")
+                if state.get("ad_demo"):
+                    decision = prior["approval"]
+                    ensure(decision.get("stage") == key and decision.get("demo") is True
+                           and all(decision.get(k) == prior[k] for k in ("version", "run", "files")),
+                           "演练上游审批与交付版本不一致")
+                    self._verify_ad_snapshot(folder, prior)
+                    if key in {"model_design", "model_development", "quality_review"}:
+                        # 仅复算已审批的冻结交付，不采用下游目录的副本。
+                        frozen = {k: (folder / "history/blobs" / v).read_bytes() for k, v in prior["files"].items()}
+                        if key == "quality_review":
+                            from .ad_review import check_issues
+                            check_issues(frozen["issues.json"])
+                            ensure(artifacts.check_delivery(frozen, self.specs[key], "") == prior["open_issues"],
+                                   "质检问题与已审结论不一致")
+                        report = check_stage(frozen, state | {"current_stage": key}, rules[key], None)
+                        ensure(not report["blocked"] and report == prior["checks"], f"广告上游复算不一致 {key}")
             item = state["stages"][current]
             spec = self.specs[current]
             status = state["status"]
@@ -226,6 +299,11 @@ class Workflow:
                        "必要知识未生效、已过期、已停用或冲突待澄清。请补齐依据或经人工复核调整依赖")
             if action == "start":
                 ensure(status in RESTARTABLE, "当前状态不能启动")
+                if state.get("ad_demo"):
+                    ensure(current in {"requirement_analysis", "model_design", "model_development",
+                                       "quality_review", "data_validation"}, "广告演练阶段未知")
+                    ensure(actor == spec["role"], "广告演练需按当前角色交接")
+                    ensure(inputs == {"brief.md": artifacts.AD_BRIEF}, "广告演练输入不匹配")
                 ensure(inputs and all(b.strip() for b in inputs.values()), "输入缺失或为空")
                 ensure(actor.strip(), "请记录执行者")
                 if not state["demo"] and current == "model_development":
@@ -263,7 +341,7 @@ class Workflow:
                 state["status"] = state.pop("paused_from")
             elif action == "fail":
                 ensure(status in {"RUNNING", "WAITING_RESULT"} and note.strip(), "记录失败需要运行中任务和原因")
-                item["partial"] = artifacts.save(folder, self._capture(self._work(folder, current, item), current))
+                item["partial"] = artifacts.save(folder, self._capture(self._work(folder, current, item), current, state))
                 item.pop("citations", None)
                 item.pop("result_binding", None)
                 item["status"] = state["status"] = "FAILED"
@@ -275,11 +353,27 @@ class Workflow:
                 details["target"] = target
             elif action == "submit":
                 ensure(status in {"RUNNING", "WAITING_RESULT"}, "当前状态不能提交")
+                if state.get("ad_demo") and status == "RUNNING":
+                    ensure(cite, "广告演练须声明实际引用")
                 if cite is not None:
                     ensure(status == "RUNNING", "等待结果时不得替换验证计划引用")
                     options = artifacts.reference_options(state, spec, rules[current], keys)
                     citations = artifacts.cited(options, cite)
-                files = self._capture(self._work(folder, current, item), current)
+                    if state.get("ad_demo") and current != "requirement_analysis":
+                        ensure({r["source"] for r in citations if r["scope"] == "example:ads"} ==
+                               {r["source"] for r in options if r["scope"] == "example:ads"},
+                               "广告演练须核对并引用本轮全部固定虚构材料")
+                files = self._capture(self._work(folder, current, item), current, state)
+                if state.get("ad_demo") and current == "data_validation":
+                    from . import ad_validation
+                    dev = state["stages"]["model_development"]
+                    dev_files = self._capture(self._work(folder, "model_development", dev), "model_development", state)
+                    ensure(artifacts.manifest(dev_files) == dev["files"], "已审开发交付发生变化")
+                    ensure(status == "WAITING_RESULT" or "results.json" not in files,
+                           "先冻结广告验证计划，不得提前附结果")
+                    if status == "WAITING_RESULT":
+                        self._verify_ad_snapshot(folder, item)
+                        ensure(item["result_binding"] == ad_validation.binding(state, item, dev_files), "广告验证绑定不符")
                 if self.demo_files is not None:
                     expected = self.demo_files[current]
                     if current == "data_validation" and status == "RUNNING":
@@ -292,9 +386,11 @@ class Workflow:
                 template = rules[current]["templates/" + spec["template"]].decode()
                 rendered = template.replace("{{requirement_id}}", name).replace("{{version}}", f"v{item['version']}")
                 issues = artifacts.check_delivery(files, spec, rendered)
+                if state.get("ad_demo") and current == "quality_review":
+                    from .ad_review import check_issues
+                    check_issues(files["issues.json"])
                 try:
-                    checks = artifact_checker.run(files, state, rules[current],
-                                                  vocabulary=vocabularies.get(current))
+                    checks = check_stage(files, state, rules[current], vocabularies.get(current))
                 except ValueError as exc:
                     raise WorkflowError(str(exc)) from exc
                 if checks:
@@ -311,12 +407,18 @@ class Workflow:
                     if "results.json" not in files:
                         ensure(status != "WAITING_RESULT", "仍在等待 results.json")
                         item["files"] = artifacts.save(folder, {k: files[k] for k in ("checks.sql", "assertions.json")})
-                        item["result_binding"] = approval.binding(state, item)
+                        if state.get("ad_demo"):
+                            item["plan_report"] = artifacts.save(folder, {"validation.md": files["validation.md"]})
+                            self._verify_ad_snapshot(folder, item)
+                        item["result_binding"] = (ad_validation.binding(state, item, dev_files)
+                                                  if state.get("ad_demo") else approval.binding(state, item))
                         item["status"] = state["status"] = "WAITING_RESULT"
                         self._commit(folder, state, "wait_for_result", checked_day=checked_day, **details)
                         return state
                     ensure(status == "WAITING_RESULT", "先提交校验计划，取得版本标识后再附 results.json")
                     try:
+                        if state.get("ad_demo"):
+                            ad_validation.check_receipts(files, state, item, rules[current])
                         approval.check_evidence(files, state, item)
                     except (ValueError, TypeError) as exc:
                         details["error"] = str(exc)
@@ -330,12 +432,13 @@ class Workflow:
                 item["status"] = state["status"] = "PENDING_APPROVAL"
             elif action in ("approve", "reject"):
                 ensure(status == "PENDING_APPROVAL", "当前没有待审批的交付")
+                if action == "approve" and state.get("ad_demo"):
+                    self._verify_ad_snapshot(folder, item)
                 if action == "approve" and current != "requirement_analysis":
                     # 使用冻结交付和当前解析器重算，防止报告缺失或过期。
-                    submitted = self._capture(self._work(folder, current, item), current)
+                    submitted = self._capture(self._work(folder, current, item), current, state)
                     ensure(artifacts.manifest(submitted) == item["files"], "交付文件已变更")
-                    checked = artifact_checker.run(submitted, state, rules[current],
-                                                   vocabulary=vocabularies.get(current))
+                    checked = check_stage(submitted, state, rules[current], vocabularies.get(current))
                     ensure(not checked["blocked"] and checked == item.get("checks"), "静态检查结果已变更")
                 record = approval.decision(state, stage, version, actor, note)
                 details["decision"] = record
@@ -352,6 +455,10 @@ class Workflow:
                         state.update(current_stage=next_stage, status=state["stages"][next_stage]["status"])
             elif action == "archive":
                 ensure(status == "COMPLETED", "五阶段未全部通过")
+                if state.get("ad_demo"):
+                    # 结果报告可另行更新，归档仍须可追溯到原验证计划。
+                    ensure(set(item.get("plan_report", {})) == {"validation.md"}, "广告验证初稿记录缺失")
+                    self._verify_ad_snapshot(folder, item)
                 for entry in state["stages"].values():
                     ensure(entry["status"] == "APPROVED" and entry["approval"]["files"] == entry["files"],
                            "存在未批准版本")

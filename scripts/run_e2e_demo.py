@@ -12,6 +12,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.check_framework import calculate
+from scripts.check_environment import short_temp_parent
 from scripts.enterprise_guard import copy_public, check_export, check_path, inspect_node
 from scripts.check_knowledge import check_example, read_catalog
 from scripts.order_queries import APPROVED, evaluate
@@ -421,7 +422,9 @@ def run(dialect="spark", export=None):
             raise ValueError("演练导出不得进入正式需求目录")
         if target.exists():
             raise FileExistsError(f"导出目录已存在 {target}")
-    with tempfile.TemporaryDirectory(prefix="ai-dw-e2e-") as temp:
+    parent = short_temp_parent(tempfile.gettempdir(), sys.prefix if sys.prefix != sys.base_prefix else None,
+                               sys.platform == "win32")
+    with tempfile.TemporaryDirectory(prefix="ai-dw-e2e-", dir=parent) as temp:
         root = Path(temp) / "离线 订单演练"
         isolate(root)
         demo = Replay(root, dialect)

@@ -4,12 +4,26 @@ import json
 from pathlib import Path
 
 from scripts.check_knowledge import read_catalog, select, resolve_dialect
-from scripts.enterprise_guard import check_path, inspect_node
+from scripts.enterprise_guard import AD_DIR, check_path, inspect_node, read_ad_file
+from scripts.check_roles import AD_MATERIAL
 from .state import atomic, ensure
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+AD_BRIEF = """# 虚构投放效果与消耗日报 · 输入 v1 · 仅供离线演练
+
+使用方为虚构的投放运营和账户对账人员。以 2026-01-01 为 D，按 UTC 比较 D 至 D+2
+每天结束时已送达的数据（下一日零点不含）。目标为 Hive SQL 3.1.2，保留 Spark 兼容性。
+解释各计划与创意的曝光、点击、转化、触点贡献和迟到回补。逐账户、币种核对扣费、
+退款及冲正。说明哪些量不能归属或不能计算，怎样防止重复计数和资金误摊。
+
+分析材料只限 examples/ad_platform 的 README.md、sources.json、metrics.json（虚构 v1）
+与适用项目安全约定。没有源 SQL。记录各项时间、去重、状态、关联、精度和证据缺口。
+示例参数均为候选，列出待用户决定的选项与影响，不补造实际规则、数值或审批。
+""".encode()
 
 
 def capture(folder, allowed=None):
@@ -65,6 +79,10 @@ def save(folder, files):
 def rules(root, state, stages, *, vocabularies=None, hold=None, personal_keys=None):
     entries, _ = read_catalog(root)
     resolve_dialect(root, state["dialect"], state["demo"])
+    ad_demo = state.get("ad_demo")
+    if ad_demo:
+        ensure(state["demo"] and not state.get("personal") and not state["domain"]
+               and state["dialect"] == "hive", "广告演练范围异常")
     personal = None
     if state.get("personal"):
         from scripts.personal_knowledge import load
@@ -74,7 +92,7 @@ def rules(root, state, stages, *, vocabularies=None, hold=None, personal_keys=No
     shared = {}
     for spec in stages:
         role = spec["role"]
-        chosen = select(entries, role, state["demo"], state["dialect"], state["domain"])
+        chosen = select(entries, role, state["demo"] and not ad_demo, state["dialect"], state["domain"])
         paths = ["config/workflow.toml", "config/project.toml",
                  f"config/dialects/{state['dialect']}.toml", "templates/" + spec["template"]]
         if spec["id"] != "requirement_analysis":
@@ -87,6 +105,34 @@ def rules(root, state, stages, *, vocabularies=None, hold=None, personal_keys=No
             if name not in shared:
                 shared[name] = check_path(root / name, boundary=root).read_bytes()
         material = {name: shared[name] for name in paths}
+        analysis = spec["id"] == "requirement_analysis"
+        design = spec["id"] == "model_design" and state.get("current_stage") != "requirement_analysis"
+        development = (spec["id"] == "model_development" and state.get("current_stage")
+                       in {"model_development", "quality_review", "data_validation"})
+        review = (spec["id"] == "quality_review" and state.get("current_stage")
+                  in {"quality_review", "data_validation"})
+        validation = spec["id"] == "data_validation" and state.get("current_stage") == "data_validation"
+        if ad_demo and (analysis or design or development or review or validation):
+            expected_role = {"requirement_analysis": "requirement-analyst", "model_design": "model-designer",
+                             "model_development": "model-developer", "quality_review": "quality-reviewer",
+                             "data_validation": "data-validator"}
+            ensure(role == expected_role[spec["id"]], "广告演练角色不匹配")
+            if design or development or review or validation:
+                for path in ("workflow/ad_design.py", "workflow/engine.py", "workflow/artifacts.py",
+                             "scripts/check_roles.py"):
+                    material[path] = check_path(root / path, boundary=root).read_bytes()
+            if development or review or validation:
+                for path in ("workflow/ad_development.py", "workflow/state.py", "workflow/approval.py"):
+                    material[path] = check_path(root / path, boundary=root).read_bytes()
+            if review or validation:
+                path = "workflow/ad_review.py"
+                material[path] = check_path(root / path, boundary=root).read_bytes()
+            if validation:
+                for path in ("workflow/ad_validation.py", "scripts/ad_replay.py", "scripts/ad_phase7.py"):
+                    material[path] = check_path(root / path, boundary=root).read_bytes()
+            for name in AD_MATERIAL[role]:
+                path = f"{AD_DIR}/{name}"
+                material[path] = read_ad_file(root, path)
         if personal is not None:
             from scripts.personal_knowledge import binding
             bound = {}
@@ -106,7 +152,7 @@ def rules(root, state, stages, *, vocabularies=None, hold=None, personal_keys=No
             if missing:
                 material["personal.required_missing"] = b"1"
         for e in chosen:
-            ensure(e["scope"] == "project" or (state["demo"] and e["scope"] == "example:order_payment"),
+            ensure(e["scope"] == "project" or (state["demo"] and not ad_demo and e["scope"] == "example:order_payment"),
                    "快照禁止收录受控知识正文")
             material[f"knowledge/{e['id']}@{e['version']}"] = (root / "knowledge" / e["path"]).read_bytes()
             material[f"catalog/{e['id']}"] = json.dumps(e, sort_keys=True).encode()
@@ -128,6 +174,9 @@ def reference_options(state, spec, material, personal_keys, *, match=None):
         ensure(match in personal_keys, "该版本不是本轮已绑定的有效个人依据")
         return [dict(scope="personal", code=code("personal", match))]
     for name, raw in sorted(material.items()):
+        if state.get("ad_demo") and name.startswith(AD_DIR + "/"):
+            options.append(dict(scope="example:ads", source=name, version="v1", sha256=digest(raw),
+                                code=code("example:ads", [name, digest(raw)])))
         if name.startswith("catalog/"):
             entry = json.loads(raw)
             ref = {k: entry[k] for k in ("id", "scope", "version", "source")}

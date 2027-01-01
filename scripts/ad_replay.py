@@ -23,21 +23,21 @@ def key(row, fields):
     return tuple(row[field] for field in fields)
 
 
-def normalize(rows, cutoff):
-    """按投递坐标核对来源，再跨到达分区折叠业务键。不把异值当重试。"""
+def deliveries_by_key(rows, cutoff, *, exclusive):
+    """共同核对七源字段与投递坐标，按业务键保留所有候选。"""
     limit = instant(cutoff)
     specs = fixture("sources")["tables"]
     require({"ods_ad_" + name for name in rows} == specs.keys(), "来源集合")
-    facts, retries = {}, Counter()
+    facts = {}
     for name, deliveries in rows.items():
         spec = specs["ods_ad_" + name]
         columns = spec["columns"][:-1]
-        seen, unique = set(), {}
+        seen, candidates = set(), defaultdict(list)
         for row in deliveries:
             stamp = row.get("arrived")
             require(isinstance(stamp, str) and instant(stamp).isoformat() + "Z" == stamp,
                     name + " 到达时刻")
-            if instant(stamp) > limit:
+            if instant(stamp) > limit or (exclusive and instant(stamp) == limit):
                 continue
             require(row.keys() == {c["name"] for c in columns}, name + " 字段")
             for column in columns:
@@ -55,12 +55,23 @@ def normalize(rows, cutoff):
             require(position not in seen, name + " 投递坐标冲突")
             seen.add(position)
             require(row.get("event_time", row["arrived"]) <= row["arrived"], name + " 未来事件")
-            identity = key(row, spec["identity"])
-            content = {k: v for k, v in row.items() if k not in DELIVERY}
-            if identity in unique:
-                require(unique[identity] == content, name + " 同键异值")
-                retries[name] += 1
-            unique[identity] = content
+            candidates[key(row, spec["identity"])].append(row)
+        facts[name] = dict(candidates)
+    return facts
+
+
+def normalize(rows, cutoff):
+    """第五阶段原规则使用含截止的样例，异值直接报错。"""
+    facts, retries = {}, Counter()
+    for name, groups in deliveries_by_key(rows, cutoff, exclusive=False).items():
+        unique = {}
+        for identity, candidates in groups.items():
+            for row in candidates:
+                content = {k: v for k, v in row.items() if k not in DELIVERY}
+                if identity in unique:
+                    require(unique[identity] == content, name + " 同键异值")
+                    retries[name] += 1
+                unique[identity] = content
         facts[name] = unique
     return facts, retries
 
